@@ -11,7 +11,10 @@ file before you install it. The details live in each plugin's page, starting wit
 
 The ten plugins, what each one adds and which of them depend on `rigger-core` (a solid arrow means "depends on"):
 
-<iframe class="diagram diagram-architecture" src="/rigger-claude-code/diagrams/architecture.html?embed=1" title="Diagram: the ten Rigger plugins around rigger-core" loading="lazy"></iframe>
+<div class="diagram-door">
+<iframe class="diagram diagram-architecture" src="/rigger-claude-code/diagrams/architecture.html?embed=1" title="Diagram: the ten Rigger plugins around rigger-core" loading="lazy" tabindex="-1" inert></iframe>
+<a class="diagram-door-link" href="/rigger-claude-code/diagrams/architecture.html">Open the interactive diagram<span class="sr-only">: Diagram: the ten Rigger plugins around rigger-core</span></a>
+</div>
 
 <p><a href="/rigger-claude-code/diagrams/architecture.html">Open full screen<span class="sr-only">: Diagram: the ten Rigger plugins around rigger-core</span></a></p>
 
@@ -39,7 +42,10 @@ These guards fail open: if one hits an error, compaction goes ahead.
 
 One session from start to resume, with the hooks that run on the way:
 
-<iframe class="diagram diagram-session" src="/rigger-claude-code/diagrams/session.html?embed=1" title="Diagram: one session with Rigger's hooks" loading="lazy"></iframe>
+<div class="diagram-door">
+<iframe class="diagram diagram-session" src="/rigger-claude-code/diagrams/session.html?embed=1" title="Diagram: one session with Rigger's hooks" loading="lazy" tabindex="-1" inert></iframe>
+<a class="diagram-door-link" href="/rigger-claude-code/diagrams/session.html">Open the interactive diagram<span class="sr-only">: Diagram: one session with Rigger's hooks</span></a>
+</div>
 
 <p><a href="/rigger-claude-code/diagrams/session.html">Open full screen<span class="sr-only">: Diagram: one session with Rigger's hooks</span></a></p>
 
@@ -58,7 +64,10 @@ Background curation exists too. It is off by default and costs model usage; see
 
 The path of a lesson, from the mistake to the rule a later session reads:
 
-<iframe class="diagram diagram-lessons" src="/rigger-claude-code/diagrams/lessons.html?embed=1" title="Diagram: the lessons loop" loading="lazy"></iframe>
+<div class="diagram-door">
+<iframe class="diagram diagram-lessons" src="/rigger-claude-code/diagrams/lessons.html?embed=1" title="Diagram: the lessons loop" loading="lazy" tabindex="-1" inert></iframe>
+<a class="diagram-door-link" href="/rigger-claude-code/diagrams/lessons.html">Open the interactive diagram<span class="sr-only">: Diagram: the lessons loop</span></a>
+</div>
 
 <p><a href="/rigger-claude-code/diagrams/lessons.html">Open full screen<span class="sr-only">: Diagram: the lessons loop</span></a></p>
 
@@ -75,6 +84,9 @@ subagents.
 
 The order of events in one run, from your command to the final summary:
 
-<iframe class="diagram diagram-coordinate" src="/rigger-claude-code/diagrams/coordinate.html?embed=1" title="Diagram: a plan run by /rigger-core:coordinate" loading="lazy"></iframe>
+<div class="diagram-door">
+<iframe class="diagram diagram-coordinate" src="/rigger-claude-code/diagrams/coordinate.html?embed=1" title="Diagram: a plan run by /rigger-core:coordinate" loading="lazy" tabindex="-1" inert></iframe>
+<a class="diagram-door-link" href="/rigger-claude-code/diagrams/coordinate.html">Open the interactive diagram<span class="sr-only">: Diagram: a plan run by /rigger-core:coordinate</span></a>
+</div>
 
 <p><a href="/rigger-claude-code/diagrams/coordinate.html">Open full screen<span class="sr-only">: Diagram: a plan run by /rigger-core:coordinate</span></a></p>
