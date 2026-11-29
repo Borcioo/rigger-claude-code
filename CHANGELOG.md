@@ -8,6 +8,7 @@ format. Releases are tagged `v<version>`.
 ### Added
 
 - A website with a landing page and the plugin docs, built from the plugin READMEs, deployed to GitHub Pages.
+- Four interactive diagrams on the website's How it works page.
 
 ## [0.9.1] - 2026-11-27
 

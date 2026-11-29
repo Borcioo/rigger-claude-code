@@ -2,3 +2,51 @@
 .hero > img {
 	border-radius: 1.5rem;
 }
+
+/* Interactive diagrams in the viewer's embed mode, which fits each drawing to the frame's width.
+   Each ratio is the drawing's viewBox plus room for the viewer's padding. */
+.diagram {
+	display: block;
+	width: 100%;
+	height: auto;
+	border: 1px solid var(--sl-color-hairline);
+	border-radius: 0.5rem;
+}
+.diagram-architecture {
+	aspect-ratio: 1204 / 666;
+}
+.diagram-session {
+	aspect-ratio: 848 / 682;
+}
+.diagram-lessons {
+	aspect-ratio: 1068 / 682;
+}
+.diagram-coordinate {
+	aspect-ratio: 971 / 1148;
+}
+
+/* The frame is an overview: the caption's link is stretched over it, so a click anywhere on it
+   opens the full view. */
+.diagram-door {
+	position: relative;
+}
+.diagram-door-link {
+	display: block;
+	text-align: center;
+}
+.diagram-door-link::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	cursor: pointer;
+}
+.diagram-door-link:focus-visible {
+	outline: none;
+}
+.diagram-door-link:focus-visible::after,
+.diagram-door:hover .diagram-door-link::after {
+	outline: 2px solid var(--sl-color-text-accent);
+	outline-offset: 2px;
+	border-radius: 0.5rem;
+}
