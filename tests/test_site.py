@@ -9,6 +9,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "site" / "scripts" / "sync-docs.mjs"
 NODE = shutil.which("node")
+# The oldest Node these tests run on (a WSL distribution may ship an older one).
+MIN_NODE_MAJOR = 18
+
+
+def node_major():
+    if not NODE:
+        return 0
+    result = subprocess.run([NODE, "--version"], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=60)
+    return int(result.stdout.strip().lstrip("v").split(".")[0])
 REPO = "https://github.com/Borcioo/rigger-claude-code"
 
 README = """# demo
@@ -52,7 +61,7 @@ class PluginReadmeTests(unittest.TestCase):
         self.assertEqual([path.name for path in plugins if not (path / "README.md").is_file()], [])
 
 
-@unittest.skipUnless(NODE, "node is not on PATH")
+@unittest.skipUnless(node_major() >= MIN_NODE_MAJOR, "needs node %d or newer on PATH" % MIN_NODE_MAJOR)
 class SyncDocsTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="site-test-"))
@@ -60,7 +69,8 @@ class SyncDocsTests(unittest.TestCase):
         (self.tmp / "site" / "scripts").mkdir(parents=True)
         shutil.copy(SCRIPT, self.tmp / "site" / "scripts" / SCRIPT.name)
         self.plugin = self.tmp / "plugins" / "demo"
-        write(self.plugin / "README.md", README.replace("\n", "\r\n"))
+        # As a Windows editor may save it: a byte order mark and CRLF.
+        write(self.plugin / "README.md", chr(0xFEFF) + README.replace("\n", "\r\n"))
         write(self.plugin / "docs" / "guide.md", "# Guide\n")
         write(self.plugin / "docs" / "pic.png", "not really a picture")
         write(self.tmp / "LICENSE", "text\n")
