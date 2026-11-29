@@ -1,0 +1,13 @@
+# build output and dependencies
+dist/
+.astro/
+node_modules/
+npm-debug.log*
+.env
+.env.*
+.DS_Store
+
+# written by scripts/sync-docs.mjs
+src/content/docs/plugins/
+src/content/docs/changelog.md
+src/assets/rigger-logo.webp

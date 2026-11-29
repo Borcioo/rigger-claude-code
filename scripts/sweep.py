@@ -147,6 +147,15 @@ ALLOWED_DOMAINS = frozenset(
         "www.natpryce.com",
         "www.thoughtworks.com",
         "xunitpatterns.com",
+        # The website's own address.
+        "borcioo.github.io",
+        # Funding links npm writes into site/package-lock.json.
+        "opencollective.com",
+        "patreon.com",
+        "paulmillr.com",
+        "tidelift.com",
+        "www.i18next.com",
+        "www.locize.com",
     )
 )
 ALLOWED_EMAIL_DOMAINS = frozenset(("example.com",))
