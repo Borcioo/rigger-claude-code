@@ -103,3 +103,5 @@ site/public/diagrams/lessons.html	'http://www.w3.org/2000/svg'
 site/public/diagrams/lessons.html	https://openfontlicense.org
 site/public/diagrams/coordinate.html	'http://www.w3.org/2000/svg'
 site/public/diagrams/coordinate.html	https://openfontlicense.org
+# The code of conduct links the Contributor Covenant it adopts.
+CODE_OF_CONDUCT.md	https://www.contributor-covenant.org/version/2/1/code_of_conduct/
