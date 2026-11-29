@@ -158,8 +158,8 @@ first plugin. The rules print on `startup`, `clear` and `compact` (from a snapsh
   of the whole of it).
 - **`--render [--subagent]`** prints the whole text a session or a subagent is assembled from, without the hook limits:
   every notice, and any section the parts leave out over the 9,000-byte cap (the parts name those in their last line);
-  **`--check [--modules
-  <dir>...]`** fails on a duplicate id in one layer, a stale override (a company section whose file
+  **`--check [--modules <dir>...]`**
+  fails on a duplicate id in one layer, a stale override (a company section whose file
   stem matches a general file but whose id matches no general section there), an orphan override (an
   empty company section whose id no lower section has), a section over 9,000 bytes, an unknown placeholder, a trigger `load` that resolves to nothing, a slot
   default that does not validate, a second trigger table, a `{{slot:<path>}}` whose default plugin is

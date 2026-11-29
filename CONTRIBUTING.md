@@ -62,6 +62,14 @@ has no `fail-` file. The `reviewer` fixtures live in the review module,
 `plugins/rigger-review/tests/contract/reviewer/`; a new `slot_check.py reviewer` rule gets its
 `fail-` file there.
 
+## Website
+
+`site/` is the Astro Starlight site that `.github/workflows/pages.yml` deploys to GitHub Pages. In
+`site/`, run `npm ci`, then `npm run dev` (Node 22.23.4 or newer). The plugin pages come from each
+`plugins/<plugin>/README.md` and the changelog page from `CHANGELOG.md`: `site/scripts/sync-docs.mjs`
+generates them before `dev` and `build`, and fails on a relative link to a file that does not exist.
+Edit those sources, never the generated pages; restart `npm run dev` to pick a change up.
+
 ## The gate
 
 `scripts/gate.py` runs the suite, its planted control, the sweep and its control at once, then, on

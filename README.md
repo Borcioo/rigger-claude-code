@@ -4,6 +4,8 @@
 
 # Rigger
 
+**Website and docs:** <https://borcioo.github.io/rigger-claude-code/>
+
 > Rigger is an independent community project. It is not affiliated with, endorsed by or
 > sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.
 

@@ -1,0 +1,70 @@
+---
+title: Rigger
+description: A working harness for Claude Code, shipped as a plugin marketplace.
+template: splash
+hero:
+  tagline: "A working harness for Claude Code: rules it follows, mistakes it stops repeating, sessions that finish what they start."
+  image:
+    file: ../../assets/rigger-logo.webp
+    alt: Claude Code Rigger logo
+  actions:
+    - text: Get started
+      link: /rigger-claude-code/getting-started/
+      icon: right-arrow
+    - text: GitHub
+      link: https://github.com/Borcioo/rigger-claude-code
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import panel from '../../assets/panel.png';
+
+## The problem
+
+- Claude repeats the same mistakes after you corrected them.
+- Long sessions lose the thread when the context compacts.
+- A session says "done" before its tests ran, or stops while its own work still runs.
+
+## What Rigger adds
+
+<CardGrid>
+	<Card title="Rules in every session and subagent" icon="approve-check">
+		Verify before "done", write tests that can fail, keep to scope, work through git. Add your own
+		files in `rules.d`.
+	</Card>
+	<Card title="Lessons that stick" icon="open-book">
+		Each correction is written down, and a curation step turns it into a rule.
+	</Card>
+	<Card title="Survives compaction" icon="seti:db">
+		The session keeps a state file. Compaction waits until it is safe, then the session continues.
+	</Card>
+	<Card title="Shell guard" icon="warning">
+		Checks every Bash and PowerShell command before it runs.
+	</Card>
+	<Card title="Parallel plans" icon="random">
+		`/rigger-core:coordinate` runs an approved plan across side sessions in their own worktrees.
+	</Card>
+	<Card title="Side panel" icon="laptop">
+		Context and cost, GitHub issues, the task list, environments, and an inbox of what your other
+		sessions wait on.
+	</Card>
+</CardGrid>
+
+## The side panel
+
+<Image src={panel} alt="Placeholder: the side panel screenshot has not been added yet" />
+
+## Install
+
+```sh
+claude plugin marketplace add Borcioo/rigger-claude-code
+claude plugin install rigger-core@rigger
+```
+
+Then pick the plugins you want: see [Getting started](/rigger-claude-code/getting-started/).
+
+---
+
+Independent community project, not affiliated with Anthropic. GPL-3.0.
