@@ -16,8 +16,11 @@ MIN_NODE_MAJOR = 18
 def node_major():
     if not NODE:
         return 0
-    result = subprocess.run([NODE, "--version"], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=60)
-    return int(result.stdout.strip().lstrip("v").split(".")[0])
+    try:
+        result = subprocess.run([NODE, "--version"], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=60)
+        return int(result.stdout.strip().lstrip("v").split(".")[0])
+    except (OSError, ValueError):
+        return 0
 REPO = "https://github.com/Borcioo/rigger-claude-code"
 
 README = """# demo
@@ -45,6 +48,8 @@ Code keeps its text: `[no](missing-in-span.md)`.
 <img src="docs/pic.png" width="10">
 
 [ref]: docs/guide.md
+
+An [encoded name](docs/a%23b.md#part).
 """
 
 
@@ -72,6 +77,7 @@ class SyncDocsTests(unittest.TestCase):
         # As a Windows editor may save it: a byte order mark and CRLF.
         write(self.plugin / "README.md", chr(0xFEFF) + README.replace("\n", "\r\n"))
         write(self.plugin / "docs" / "guide.md", "# Guide\n")
+        write(self.plugin / "docs" / "a#b.md", "# Hash in the name\n")
         write(self.plugin / "docs" / "pic.png", "not really a picture")
         write(self.tmp / "LICENSE", "text\n")
         write(self.tmp / "CHANGELOG.md", "# Changelog\n\nSee the [demo](plugins/demo/README.md).\n")
@@ -119,6 +125,7 @@ class SyncDocsTests(unittest.TestCase):
             "\n[no](missing-in-tilde-fence.md)\n",
             '<img src="%spic.png?raw=true" width="10">' % blob,
             "[ref]: %sguide.md" % blob,
+            "[encoded name](%sa%%23b.md#part)" % blob,
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, page)

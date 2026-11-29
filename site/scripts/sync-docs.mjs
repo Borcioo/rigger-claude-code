@@ -44,7 +44,9 @@ function absoluteUrl(target, source, isImage) {
 		return target;
 	}
 	const raw = isImage && kind === 'blob' && suffix === '' ? '?raw=true' : '';
-	return `${REPO_URL}/${kind}/main/${encodeURI(clean)}${raw}${suffix}`;
+	// Segment by segment, so a "#" or "?" in a file name stays encoded.
+	const encoded = clean.split('/').map(encodeURIComponent).join('/');
+	return `${REPO_URL}/${kind}/main/${encoded}${raw}${suffix}`;
 }
 
 // A code span (kept as is), an inline link or image, or an HTML href/src attribute.
