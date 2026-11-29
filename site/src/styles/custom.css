@@ -2,3 +2,25 @@
 .hero > img {
 	border-radius: 1.5rem;
 }
+
+/* Interactive diagrams in the viewer's embed mode, which fits each drawing to the frame's width.
+   Each ratio is the drawing's viewBox plus room for the viewer's padding. */
+.diagram {
+	display: block;
+	width: 100%;
+	height: auto;
+	border: 1px solid var(--sl-color-hairline);
+	border-radius: 0.5rem;
+}
+.diagram-architecture {
+	aspect-ratio: 1204 / 666;
+}
+.diagram-session {
+	aspect-ratio: 836 / 682;
+}
+.diagram-lessons {
+	aspect-ratio: 1068 / 656;
+}
+.diagram-coordinate {
+	aspect-ratio: 971 / 1148;
+}

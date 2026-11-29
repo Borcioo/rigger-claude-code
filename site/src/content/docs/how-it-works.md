@@ -7,6 +7,14 @@ Rigger is plain Markdown, POSIX `sh` and Python hooks in Claude Code plugins. Yo
 file before you install it. The details live in each plugin's page, starting with
 [`rigger-core`](/rigger-claude-code/plugins/rigger-core/).
 
+## The plugins
+
+The ten plugins, what each one adds and which of them depend on `rigger-core` (a solid arrow means "depends on"):
+
+<iframe class="diagram diagram-architecture" src="/rigger-claude-code/diagrams/architecture.html?embed=1" title="Diagram: the ten Rigger plugins around rigger-core" loading="lazy"></iframe>
+
+<p><a href="/rigger-claude-code/diagrams/architecture.html">Open full screen<span class="sr-only">: Diagram: the ten Rigger plugins around rigger-core</span></a></p>
+
 ## Where the rules are injected
 
 - **Main session:** when a session starts, is cleared or is compacted, `rigger-core` prints the rules
@@ -29,6 +37,12 @@ a session can never get stuck. After compaction the state file is put back into 
 step first, and the session continues from there. A compaction you start yourself is never held.
 These guards fail open: if one hits an error, compaction goes ahead.
 
+One session from start to resume, with the hooks that run on the way:
+
+<iframe class="diagram diagram-session" src="/rigger-claude-code/diagrams/session.html?embed=1" title="Diagram: one session with Rigger's hooks" loading="lazy"></iframe>
+
+<p><a href="/rigger-claude-code/diagrams/session.html">Open full screen<span class="sr-only">: Diagram: one session with Rigger's hooks</span></a></p>
+
 ## The lessons loop
 
 1. When you correct Claude, or a test or review catches a mistake, the session writes a lesson into
@@ -42,6 +56,12 @@ These guards fail open: if one hits an error, compaction goes ahead.
 Background curation exists too. It is off by default and costs model usage; see
 [`rigger-lessons`](/rigger-claude-code/plugins/rigger-lessons/).
 
+The path of a lesson, from the mistake to the rule a later session reads:
+
+<iframe class="diagram diagram-lessons" src="/rigger-claude-code/diagrams/lessons.html?embed=1" title="Diagram: the lessons loop" loading="lazy"></iframe>
+
+<p><a href="/rigger-claude-code/diagrams/lessons.html">Open full screen<span class="sr-only">: Diagram: the lessons loop</span></a></p>
+
 ## Parallel plans with coordinate
 
 `/rigger-core:coordinate <plan file>` runs a plan you approved. One session leads and does not write
@@ -52,3 +72,9 @@ that wait for another part start after it is merged.
 It needs the Claude desktop app's session tools and the superpowers plugin. In the terminal it
 follows its own instructions for that host, and without a way to start sessions it uses background
 subagents.
+
+The order of events in one run, from your command to the final summary:
+
+<iframe class="diagram diagram-coordinate" src="/rigger-claude-code/diagrams/coordinate.html?embed=1" title="Diagram: a plan run by /rigger-core:coordinate" loading="lazy"></iframe>
+
+<p><a href="/rigger-claude-code/diagrams/coordinate.html">Open full screen<span class="sr-only">: Diagram: a plan run by /rigger-core:coordinate</span></a></p>
