@@ -8,7 +8,7 @@ export default defineConfig({
 	integrations: [
 		starlight({
 			title: 'Rigger',
-			logo: { src: './src/assets/rigger-logo.webp' },
+			customCss: ['./src/styles/custom.css'],
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/Borcioo/rigger-claude-code' }],
 			sidebar: [
 				{ slug: 'getting-started' },

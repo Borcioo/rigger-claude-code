@@ -1,0 +1,4 @@
+/* The logo has a dark background: rounded corners make it a badge, on the light theme too. */
+.hero > img {
+	border-radius: 1.5rem;
+}

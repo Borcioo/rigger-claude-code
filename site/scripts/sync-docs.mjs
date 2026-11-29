@@ -109,7 +109,9 @@ function firstSentence(body) {
 		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
 		.replace(/[`*]/g, '')
 		.replace(/\s+/g, ' ')
-		.trim();
+		.trim()
+		// "Opt-in." says nothing about the plugin: describe it with the sentence after.
+		.replace(/^Opt-in[^.]*\.\s+(?=\S)/, '');
 	return /^.*?[.!?](?=\s|$)/.exec(plain)?.[0] ?? plain;
 }
 

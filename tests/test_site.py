@@ -128,6 +128,19 @@ class SyncDocsTests(unittest.TestCase):
         self.assertFalse(stale.exists())
         self.assertTrue((self.tmp / "site" / "src" / "assets" / "rigger-logo.webp").is_file())
 
+    def test_a_leading_opt_in_sentence_is_not_the_description(self):
+        for first_paragraph, description in (
+            ("Opt-in. It does a thing. And more.", "It does a thing."),
+            ("Opt-in, for testers.\nIt does a thing. And more.", "It does a thing."),
+            ("opt-in. Lower case is ordinary text.", "opt-in."),
+        ):
+            with self.subTest(first_paragraph=first_paragraph):
+                write(self.plugin / "README.md", "# demo\n\n%s\n" % first_paragraph)
+                result = self.sync()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                page = (self.docs / "plugins" / "demo.md").read_text(encoding="utf-8")
+                self.assertIn('description: "%s"\n' % description, page)
+
     def assert_refused(self, message):
         result = self.sync()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
