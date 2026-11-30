@@ -29,3 +29,6 @@
 *.mp4 binary
 *.webm binary
 *.phar binary
+
+# Archify output, not source: kept out of GitHub language stats
+site/public/diagrams/*.html linguist-generated
