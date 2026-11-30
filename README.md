@@ -2,22 +2,63 @@
   <img src="assets/rigger-logo.webp" alt="Claude Code Rigger logo" width="560">
 </p>
 
+<p align="center">
+  <a href="https://github.com/Borcioo/rigger-claude-code/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Borcioo/rigger-claude-code"></a>
+  <a href="https://github.com/Borcioo/rigger-claude-code/actions/workflows/test.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Borcioo/rigger-claude-code/test.yml?label=tests"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/github/license/Borcioo/rigger-claude-code"></a>
+  <a href="https://github.com/Borcioo/rigger-claude-code/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Borcioo/rigger-claude-code?style=flat"></a>
+  <a href="https://borcioo.github.io/rigger-claude-code/"><img alt="Website" src="https://img.shields.io/badge/docs-website-blue"></a>
+</p>
+
 # Rigger
 
-**Website and docs:** <https://borcioo.github.io/rigger-claude-code/>
+**A working harness for Claude Code: rules it follows, mistakes it stops repeating, sessions that
+finish what they start.**
+
+If you use Claude Code a lot, you know these moments:
+
+- "Done, all tests pass", and the tests never ran.
+- You correct the same mistake for the third time this week.
+- A long session compacts and forgets what it was doing.
+- A session ends its turn "waiting" while its own build is still running.
+
+Rigger turns those corrections into plugins you install once:
+
+- **It stops repeating mistakes.** A correction becomes a lesson, and repeats become rules every
+  later session and subagent gets.
+- **"Done" means done.** Rules and guards for verifying before claiming success, tests that can
+  fail, and keeping to scope.
+- **Long sessions survive compaction.** A state file keeps the plan; automatic compaction waits until
+  it is safe, then the session continues from its next step.
+- **A shell guard** checks every Bash and PowerShell command before it runs.
+- **Parallel plans:** one command runs an approved plan across sessions in their own worktrees, with
+  review and a test gate before merge.
+- **A side panel** with context, cost, weekly limit, GitHub issues, and an inbox of what your other
+  sessions wait on.
+
+```
+claude plugin marketplace add Borcioo/rigger-claude-code
+claude plugin install rigger-core@rigger
+```
+
+Then add the plugins you want ([Install](#install)). Everything is plain Markdown, POSIX `sh` and
+Python hooks: read a rules file before you install it, and remove any plugin with one command.
+
+**Website, docs and interactive diagrams:** <https://borcioo.github.io/rigger-claude-code/>
+
+> If Rigger saves you a correction or two, a star helps other Claude Code users find it.
 
 > Rigger is an independent community project. It is not affiliated with, endorsed by or
 > sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.
 
-Rigger is a Claude Code plugin marketplace: a working harness for Claude Code sessions and
-subagents. It ships ten plugins: working rules (verification, tests, scope, git) injected at
-session start and into every subagent, a lessons inbox that turns mistakes into rules, portable
-skills and agents, context and compaction guards, a side panel, and opt-in packs for native Windows
-and WordPress development. Install the plugins you want; every plugin that holds rules (`rigger-rules`,
-`rigger-lessons`, `rigger-talk`, `rigger-platform`, `rigger-wp`) requires `rigger-core`.
+## What is in it
 
-Everything is plain Markdown, POSIX `sh` and Python hooks: read a rules file before you install it,
-and change it by forking.
+Rigger is a Claude Code plugin marketplace with ten plugins: working rules (verification, tests,
+scope, git) injected at session start and into every subagent, a lessons inbox that turns mistakes
+into rules, portable skills and agents, context and compaction guards, a side panel, and opt-in packs
+for native Windows and WordPress development. Install the plugins you want; every plugin that holds
+rules (`rigger-rules`, `rigger-lessons`, `rigger-talk`, `rigger-platform`, `rigger-wp`) requires
+`rigger-core`.
 
 ## Plugins
 
