@@ -149,6 +149,8 @@ ALLOWED_DOMAINS = frozenset(
         "xunitpatterns.com",
         # The website's own address.
         "borcioo.github.io",
+        # README badges.
+        "img.shields.io",
         # Funding links npm writes into site/package-lock.json.
         "opencollective.com",
         "patreon.com",
