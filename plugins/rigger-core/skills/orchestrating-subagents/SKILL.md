@@ -27,6 +27,11 @@ findings fixed once at the phase's end.
 - "A separate agent" means a subagent. Start a separate session only when the user asks for one,
   the work ends in its own branch, PR or repo, or `/rigger-core:coordinate` runs a plan (the sessions
   its step 2 lists).
+- In the Orca app, Orca's built-in orchestration handles a handoff (work given to another agent with
+  nothing expected back) as written. Work split into parts that come back to be reviewed and merged
+  (phases, parallel parts, one PR per part) goes through `/rigger-core:coordinate`, which runs the
+  parts as Orca workers; never also start them with Orca's own task DAG (`--deps`), which starts the
+  next part when the previous one reports, not after it is merged.
 - Run independent areas in parallel, each with its own worktree (a path outside the repo), port and
   scratch subfolder (`<scratch>/<task>`), all named in the brief. Stay sequential where files overlap. The
   same holds for separate sessions: one that writes works in its own worktree, not the shared
