@@ -14,6 +14,9 @@ STATE_FILE = (CORE / "rules" / "state-file.md").read_text(encoding="utf-8")
 # RIGGER_CLI_HOST_MD does the same for the terminal steps.
 CLI_HOST = " ".join(Path(os.environ.get("RIGGER_CLI_HOST_MD") or CORE / "tools" / "coord-state" / "cli-host.md")
                     .read_text(encoding="utf-8").split())
+# RIGGER_ORCA_HOST_MD does the same for the Orca steps.
+ORCA_HOST = " ".join(Path(os.environ.get("RIGGER_ORCA_HOST_MD") or CORE / "tools" / "coord-state" / "orca-host.md")
+                     .read_text(encoding="utf-8").split())
 # RIGGER_ORCHESTRATING_MD does the same for the orchestrating-subagents skill.
 SKILL = " ".join(Path(os.environ.get("RIGGER_ORCHESTRATING_MD")
                       or CORE / "skills" / "orchestrating-subagents" / "SKILL.md").read_text(encoding="utf-8").split())
@@ -72,6 +75,31 @@ class CliHostWiring(unittest.TestCase):
     def test_cli_host_closes_on_every_end_state(self):
         self.assertRegex(CLI_HOST, r"on every end state \(merged, dropped, given up\): `claude stop <id>`")
         self.assertRegex(CLI_HOST, r"compare the kept lines with `claude agents --json --all` and close any orphan")
+
+
+class OrcaHostWiring(unittest.TestCase):
+    def test_step_one_sends_orca_to_its_file(self):
+        step_one = " ".join(COORDINATE[COORDINATE.index("\n1. "):COORDINATE.index("\n2. ")].split())
+        self.assertRegex(step_one, r"`orca` \(the Orca app\): also read `\$\{CLAUDE_PLUGIN_ROOT\}/tools/coord-state/"
+                                   r"orca-host\.md` and follow it")
+
+    def test_orca_host_names_each_orca_call(self):
+        for call in ("orchestration worker-start --environment local --spec-file <brief file>",
+                     "--worktree new-child --name <part>", "--agent claude --model <model>",
+                     "git branch -m <branch>", "orchestration ask", "worker_done",
+                     "orchestration send --to dispatch:<dispatch id>", "orchestration reply --id <message id>",
+                     "--worktree path:<part worktree>", "orchestration worker-release --dispatch <dispatch id>",
+                     "worktree rm", "## Side sessions kept", "## Keep verbatim",
+                     "move <part> started --session <dispatch id> --branch <branch>"):
+            with self.subTest(call=call):
+                self.assertIn(call, ORCA_HOST)
+
+    def test_orca_host_waits_for_orca_to_wake_it(self):
+        self.assertRegex(ORCA_HOST, r"[Nn]ever poll")
+        self.assertRegex(ORCA_HOST, r"no session watcher")
+
+    def test_orca_host_never_retries_a_failed_start_blindly(self):
+        self.assertRegex(ORCA_HOST, r"A failed `worker-start`.{0,80}never rerun")
 
 
 

@@ -23,7 +23,8 @@ one full gate runs on the machine at a time.
 1. First run `sh "${CLAUDE_PLUGIN_ROOT}/bin/py.sh" "${CLAUDE_PLUGIN_ROOT}/tools/coord-state/coord_state.py" host`.
    `desktop` (the app): this command as written. `cli` (the terminal): also read
    `${CLAUDE_PLUGIN_ROOT}/tools/coord-state/cli-host.md` and follow it wherever a step names an app tool.
-   `none`: run the parts with background subagents, as the last paragraph says. Add `coordinator: true` and
+   `orca` (the Orca app): also read `${CLAUDE_PLUGIN_ROOT}/tools/coord-state/orca-host.md` and follow it the same
+   way. `none`: run the parts with background subagents, as the last paragraph says. Add `coordinator: true` and
    `plan: <plan path>` to this session's state file frontmatter (`state-file.md` rule), and
    refresh that file each time a part starts or finishes: running sessions (the output of the
    `show` call), heads, Next step. Part states live in a script, not in your notes. Create its file with
