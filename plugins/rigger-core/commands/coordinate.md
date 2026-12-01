@@ -23,7 +23,8 @@ one full gate runs on the machine at a time.
 1. First run `sh "${CLAUDE_PLUGIN_ROOT}/bin/py.sh" "${CLAUDE_PLUGIN_ROOT}/tools/coord-state/coord_state.py" host`.
    `desktop` (the app): this command as written. `cli` (the terminal): also read
    `${CLAUDE_PLUGIN_ROOT}/tools/coord-state/cli-host.md` and follow it wherever a step names an app tool.
-   `none`: run the parts with background subagents, as the last paragraph says. Add `coordinator: true` and
+   `orca` (the Orca app): also read `${CLAUDE_PLUGIN_ROOT}/tools/coord-state/orca-host.md` and follow it the same
+   way. `none`: run the parts with background subagents, as the last paragraph says. Add `coordinator: true` and
    `plan: <plan path>` to this session's state file frontmatter (`state-file.md` rule), and
    refresh that file each time a part starts or finishes: running sessions (the output of the
    `show` call), heads, Next step. Part states live in a script, not in your notes. Create its file with
@@ -117,7 +118,7 @@ one full gate runs on the machine at a time.
    `stop: main`, also when it is the integration branch), and call
    `move <part> merged --head <merge sha> --evidence '<text>'` with the evidence
    quoting the user's plan approval (for the default branch, their
-   instruction) in quotes (`"…"`, `“…”` or `„…”`; `--evidence` goes in single quotes, so a straight `"…"` survives the shell). Its session removes its worktree once it merges (under `cli` you do); branches stay. Close a
+   instruction) in quotes (`"…"`, `“…”` or `„…”`; `--evidence` goes in single quotes, so a straight `"…"` survives the shell). Its session removes its worktree once it merges (under `cli` and `orca` you do); branches stay. Close a
    session once its result is checked and relayed, except: a
    builder session stays until the review of its part has no finding for it or its fix is verified
    and merged, and the review session until its re-review; list each under `## Side sessions kept`
@@ -173,5 +174,5 @@ with none, the card stays the user's; give it never to a background agent withou
 the session as a chip, coordination goes on with `SendMessage`, and `dismiss_task` withdraws it on
 the 10 minute wake.
 
-Where this environment cannot start sessions (the CLI, or no session tools), tell the user and run
+Where this environment cannot start sessions (host `none`), tell the user and run
 the parts with background subagents instead; a part that designs or plans stays in this session.

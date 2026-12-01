@@ -4,7 +4,8 @@ A real `claude -p` session loads only rigger-core, against a local stand-in for 
 expanded `host` call line in the command text the model receives (so `${CLAUDE_PLUGIN_ROOT}` expanded), answers
 with a Bash tool_use running it, and answers the request that carries the tool_result with text. The inherited
 `CLAUDE_CODE_ENTRYPOINT=claude-desktop` (as the app sets it) must read `desktop`; a plain `claude -p` (which sets
-`sdk-cli`) must read `none`. `cli` cannot come from `claude -p`.
+`sdk-cli`) must read `none`; an inherited `orca` with `ORCA_CLI_COMMAND` naming a file must read `orca`. `cli` cannot
+come from `claude -p`.
 """
 
 import json
@@ -125,8 +126,10 @@ class CoordinateHostTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def run_coordinate(self, entrypoint):
-        env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("CLAUDE", "ANTHROPIC_", "HARNESS_", "RIGGER_"))}
+    def run_coordinate(self, entrypoint, **extra):
+        env = {k: v for k, v in os.environ.items()
+               if not k.upper().startswith(("CLAUDE", "ANTHROPIC_", "HARNESS_", "RIGGER_", "ORCA_"))}
+        env.update(extra)
         env.update(
             CLAUDE_CONFIG_DIR=str(self.tmp / "cfg"),
             ANTHROPIC_BASE_URL="http://127.0.0.1:%d" % self.server.server_address[1],
@@ -151,8 +154,8 @@ class CoordinateHostTests(unittest.TestCase):
         return [b for r in self.server.requests for m in r["messages"] if isinstance(m.get("content"), list)
                 for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_result"]
 
-    def assert_host(self, entrypoint, expected):
-        results = self.run_coordinate(entrypoint)
+    def assert_host(self, entrypoint, expected, **extra):
+        results = self.run_coordinate(entrypoint, **extra)
         # Not a skip: the handler found the expanded line and ran it, so a tool_result came back.
         self.assertEqual(len(results), 1, "no host call reached the stub; requests: %d; expected root: %s" % (
             len(self.server.requests), (PLUGINS / "rigger-core").as_posix()))
@@ -166,6 +169,12 @@ class CoordinateHostTests(unittest.TestCase):
     @unittest.skipIf(os.environ.get("HARNESS_NO_CLAUDE") == "1", "HARNESS_NO_CLAUDE=1: claude -p not run")
     def test_plain_print_session_reads_none(self):
         self.assert_host(None, "none")
+
+    @unittest.skipIf(os.environ.get("HARNESS_NO_CLAUDE") == "1", "HARNESS_NO_CLAUDE=1: claude -p not run")
+    def test_inherited_orca_entrypoint_reads_orca(self):
+        cli = self.tmp / "orca.exe"
+        cli.write_bytes(b"")
+        self.assert_host("orca", "orca", ORCA_CLI_COMMAND=str(cli))
 
 
 if __name__ == "__main__":
