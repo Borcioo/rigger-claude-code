@@ -22,8 +22,10 @@ step 1 of the command. Before the first start, load the version-matched guide on
   your own or with a new id: read its `failedStage` and do only what its output says, else stop that step and put
   the output line into the state file. Several starts due at once go out from one shell command, up to 4 per
   command, the next group once that command returns; there is no cap on running workers beyond step 2's.
-- **Branch.** Orca names the branch after the worktree, with a user prefix, not `feature/`. The brief's first step
-  is `git branch -m <branch>` with the plan's branch name; use that `<branch>` in `move`.
+- **Branch.** Orca names the branch after the worktree, with the prefix its Branch prefix setting gives (the Git
+  username by default; one fixed prefix at most, so `fix/` and `chore/` parts still differ). The brief's first
+  step is `git branch -m <branch>` with the plan's branch name (a no-op when the name already matches); use that
+  `<branch>` in `move`.
 - **Brief.** Instead of a scratch report path and `SendMessage`, the brief says: ask the coordinator with
   `ORCA orchestration ask --question "<one line>"` and end your turn (Orca wakes you with the answer; detail goes
   in a file in your worktree's git-ignored scratch folder, named in the question); report with
