@@ -5,10 +5,16 @@ format. Releases are tagged `v<version>`.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-02
+
 ### Added
 
 - A website with a landing page and the plugin docs, built from the plugin READMEs, deployed to GitHub Pages.
 - Four interactive diagrams on the website's How it works page.
+- rigger-core: `/rigger-core:coordinate` recognises the Orca app (`coord_state.py host` prints `orca`) and runs
+  each part of a plan as an Orca worker, following `tools/coord-state/orca-host.md`.
+- rigger-core: `orchestrating-subagents` sends an approved plan split into parts through `/rigger-core:coordinate`
+  in Orca, never through Orca's own task DAG, which frees the next part before review or merge.
 
 ## [0.9.1] - 2026-11-27
 
