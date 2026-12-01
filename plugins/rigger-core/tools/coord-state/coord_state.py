@@ -7,7 +7,7 @@ CLAUDE_CODE_SESSION_ID). Only this script writes the file.
   coord_state.py move <part> <state> [--head <sha>] [--branch <b>] [--session <id>] [--evidence <text>]
   coord_state.py show                                   Markdown table: part, state, session, branch, head, updated; then `# <state> <n>`, then `ok show`
   coord_state.py check <part> <state>                   ok only when the part is in that state
-  coord_state.py host                                   `ok host <desktop|cli|none> <permission mode|unknown>`; needs no state file
+  coord_state.py host                                   `ok host <desktop|cli|orca|none> <permission mode|unknown>`; needs no state file
   coord_state.py wait <id>[,<id>...]                    poll `claude agents --json --all` until a side session shows a change from its
                                                         state at the first poll (`gone` = no row) and stays out of `working` for two polls:
                                                         `ok wait <id> <state>` per reported id, or `ok wait cap`

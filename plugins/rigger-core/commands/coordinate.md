@@ -118,7 +118,7 @@ one full gate runs on the machine at a time.
    `stop: main`, also when it is the integration branch), and call
    `move <part> merged --head <merge sha> --evidence '<text>'` with the evidence
    quoting the user's plan approval (for the default branch, their
-   instruction) in quotes (`"…"`, `“…”` or `„…”`; `--evidence` goes in single quotes, so a straight `"…"` survives the shell). Its session removes its worktree once it merges (under `cli` you do); branches stay. Close a
+   instruction) in quotes (`"…"`, `“…”` or `„…”`; `--evidence` goes in single quotes, so a straight `"…"` survives the shell). Its session removes its worktree once it merges (under `cli` and `orca` you do); branches stay. Close a
    session once its result is checked and relayed, except: a
    builder session stays until the review of its part has no finding for it or its fix is verified
    and merged, and the review session until its re-review; list each under `## Side sessions kept`
@@ -174,5 +174,5 @@ with none, the card stays the user's; give it never to a background agent withou
 the session as a chip, coordination goes on with `SendMessage`, and `dismiss_task` withdraws it on
 the 10 minute wake.
 
-Where this environment cannot start sessions (the CLI, or no session tools), tell the user and run
+Where this environment cannot start sessions (host `none`), tell the user and run
 the parts with background subagents instead; a part that designs or plans stays in this session.

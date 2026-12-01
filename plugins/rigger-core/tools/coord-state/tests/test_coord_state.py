@@ -430,6 +430,7 @@ class Host(Case):
         missing = os.path.join(self.config, "gone", "orca.exe")
         for entrypoint, orca_cli, on_path, expected in (("orca", cli, True, "orca"), ("orca", cli, False, "orca"),
                                                         ("orca", None, True, "none"), ("orca", missing, True, "none"),
+                                                        ("orca", self.config, True, "none"),
                                                         ("orca", "", True, "none"), ("cli", cli, True, "cli"),
                                                         ("claude-desktop", cli, True, "desktop")):
             with self.subTest(entrypoint=entrypoint, orca_cli=orca_cli, on_path=on_path):

@@ -85,11 +85,19 @@ class OrcaHostWiring(unittest.TestCase):
 
     def test_orca_host_names_each_orca_call(self):
         for call in ("orchestration worker-start --environment local --spec-file <brief file>",
-                     "--worktree new-child --name <part>", "--agent claude --model <model>",
-                     "git branch -m <branch>", "orchestration ask", "worker_done",
+                     "--worktree new-child --name <part> --base-branch <integration branch>",
+                     "--agent claude --model <model>", "git branch -m <branch>",
+                     'orchestration ask --question "<one line>"',
+                     "orchestration send --type worker_done --outcome succeeded --body-file <report file>",
                      "orchestration send --to dispatch:<dispatch id>", "orchestration reply --id <message id>",
+                     "orchestration deny --dispatch <dispatch id> --prompt <approval id>",
+                     "worker-start --task <task id> --retry-of <dispatch id>",
+                     "orchestration run-use --id <run id>", "orchestration worker-show --dispatch <dispatch id>",
+                     "orchestration worker-stop --dispatch <dispatch id>",
+                     "orchestration worker-abandon --dispatch <dispatch id>",
                      "--worktree path:<part worktree>", "orchestration worker-release --dispatch <dispatch id>",
-                     "worktree rm", "## Side sessions kept", "## Keep verbatim",
+                     "worktree rm --worktree path:<part worktree>", "worker-list --environment local --json",
+                     "## Side sessions kept", "## Keep verbatim",
                      "move <part> started --session <dispatch id> --branch <branch>"):
             with self.subTest(call=call):
                 self.assertIn(call, ORCA_HOST)
@@ -100,6 +108,17 @@ class OrcaHostWiring(unittest.TestCase):
 
     def test_orca_host_never_retries_a_failed_start_blindly(self):
         self.assertRegex(ORCA_HOST, r"A failed `worker-start`.{0,80}never rerun")
+
+    def test_orca_host_stops_a_working_worker_before_its_worktree_goes(self):
+        close = ORCA_HOST[ORCA_HOST.index("**Close**"):ORCA_HOST.index("**Not here:**")]
+        self.assertLess(close.index("worker-stop"), close.index("worker-release"))
+        self.assertLess(close.index("worker-abandon"), close.index("worktree rm"))
+        self.assertIn("read `worker-show` before touching its worktree", close)
+
+    def test_only_host_none_falls_back_to_background_subagents(self):
+        closing = flat_paragraph("Where this environment")
+        self.assertIn("(host `none`)", closing)
+        self.assertNotIn("no session tools", closing)
 
 
 
