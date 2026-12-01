@@ -91,6 +91,9 @@ def host(environ, which=lambda name: find_claude()):
     entrypoint = environ.get("CLAUDE_CODE_ENTRYPOINT")
     if entrypoint == "claude-desktop":
         return "desktop"
+    if entrypoint == "orca":
+        orca_cli = environ.get("ORCA_CLI_COMMAND")
+        return "orca" if orca_cli and os.path.isfile(orca_cli) else "none"
     return "cli" if entrypoint == "cli" and which("claude") else "none"
 
 

@@ -423,6 +423,21 @@ class Host(Case):
                 environ = {} if entrypoint is None else {"CLAUDE_CODE_ENTRYPOINT": entrypoint}
                 self.assertEqual(cs.host(environ, lambda name: "/bin/claude" if on_path else None), expected)
 
+    def test_orca_host_needs_the_orca_cli_file(self):
+        cli = os.path.join(self.config, "orca.exe")
+        with open(cli, "w", encoding="utf-8") as handle:
+            handle.write("")
+        missing = os.path.join(self.config, "gone", "orca.exe")
+        for entrypoint, orca_cli, on_path, expected in (("orca", cli, True, "orca"), ("orca", cli, False, "orca"),
+                                                        ("orca", None, True, "none"), ("orca", missing, True, "none"),
+                                                        ("orca", "", True, "none"), ("cli", cli, True, "cli"),
+                                                        ("claude-desktop", cli, True, "desktop")):
+            with self.subTest(entrypoint=entrypoint, orca_cli=orca_cli, on_path=on_path):
+                environ = {"CLAUDE_CODE_ENTRYPOINT": entrypoint}
+                if orca_cli is not None:
+                    environ["ORCA_CLI_COMMAND"] = orca_cli
+                self.assertEqual(cs.host(environ, lambda name: "/bin/claude" if on_path else None), expected)
+
     def test_mode_is_the_last_permission_mode_in_the_transcript(self):
         self.assertEqual(cs.permission_mode(self.environ), "unknown")  # no file
         folder = os.path.join(self.config, "projects", "x")
