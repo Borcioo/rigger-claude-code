@@ -11,15 +11,21 @@ with a one-line reason naming the task and how to wait for it. Never held: a `cl
 (`CLAUDE_CODE_ENTRYPOINT=sdk-cli`, which waits for its tasks itself), a session whose state file says
 `coordinator: true`, a task already blocked CAP (shell) or SUBAGENT_CAP times (the next Stop allows with one line), a turn
 (`prompt_id`) already blocked TURN_CAP times, a Stop chain already blocked once when the event has no
-`prompt_id`, and every session when config `turn_guard.enabled` is false (levels 2-4). No env variable marks
-a side session (docs/superpowers/spikes/phase-3b/side-session-marker.md), so every other session is held too.
+`prompt_id`, and every session when config `turn_guard.enabled` is false (levels 2-4).
+
+Nor a turn a person started. Its starting line is the first transcript line with the event's `prompt_id` as
+`promptId` and a `turnOrigin` key, streamed for at most READ_BOUND seconds. Released when that line has
+`turnOrigin: human`, or `sdk` in an Orca chat a person drives (`CLAUDE_CODE_ENTRYPOINT=orca`, no
+`ORCA_TERMINAL_HANDLE`) and its first text does not open with MAIL_HEAD (a worker's mail). Everything else is
+held: a task notification, peer or worker mail, an Orca worker, a side session's start, `claude --bg`, and a
+missing `prompt_id`, transcript or starting line, a read error or a read past its bound.
 
 The counts live in `<state dir>/<session id>.turn-guard.json`, written before the block; the state folder is
 made when it is missing. A count that cannot be written still holds the first Stop of a chain and allows the
 next one (`stop_hook_active` true) with one line, so a Stop chain is held at most once without a count. Fails
 open: a missing or malformed `background_tasks`, task or session id field, a shell task with no output file,
 and an exception inside the check (side_session_guard.py then allows and writes one stderr line) hold
-nothing; a config that does not load keeps the guard on.
+nothing; a config that does not load keeps the guard on, and a transcript that cannot be read holds.
 """
 import glob
 import json
@@ -39,6 +45,9 @@ POLL_STEP = 0.25
 WAIT_STEPS = 120        # 5 s steps of the wait the block hands the model: 10 min
 DESCRIPTION_MAX = 60
 TAIL = 256              # bytes read from the end of an output file
+READ_BOUND = 2.0        # seconds one Stop reads the transcript for the turn's starting line
+LINE_MAX = 4 << 20      # bytes of one transcript line held in memory; a longer line is skipped unparsed
+MAIL_HEAD = chr(0x2500) * 4 + " From:"   # how an Orca worker's mail opens
 TRAILER = re.compile(r"\[(?:exited with code -?\d+|killed)\]")
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 HELD_TYPES = ("shell", "subagent")
@@ -134,6 +143,61 @@ def enabled(config_dir, project_dir, environ):
         return True
     block = resolved.effective.get("turn_guard")
     return not (isinstance(block, dict) and block.get("enabled") is False)
+
+
+def starting_line(path, prompt, deadline, clock):
+    """The first transcript line with `promptId` == `prompt` and a `turnOrigin` key, streamed line by line;
+    None when there is none or the deadline passes first. A line over LINE_MAX bytes is skipped in chunks,
+    never held whole: if it was the starting line, the turn is held."""
+    needle = prompt.encode("utf-8")
+    with open(path, "rb") as fh:
+        while True:
+            if clock() >= deadline:
+                return None
+            raw = fh.readline(LINE_MAX)
+            if not raw:
+                return None
+            if len(raw) == LINE_MAX and not raw.endswith(b"\n"):
+                while raw and not raw.endswith(b"\n"):
+                    if clock() >= deadline:
+                        return None
+                    raw = fh.readline(LINE_MAX)
+                continue
+            if needle not in raw:
+                continue
+            line = json.loads(raw)
+            if line.get("promptId") != prompt:
+                continue
+            if "turnOrigin" in line:
+                return line
+
+
+def first_text(line):
+    content = line["message"]["content"]
+    if isinstance(content, str):
+        return content
+    return next(block["text"] for block in content if block.get("type") == "text")
+
+
+def person_started(event, environ, clock):
+    """True when a person started this turn: its starting line has turnOrigin `human`, or `sdk` in an Orca
+    chat (entrypoint `orca`, no ORCA_TERMINAL_HANDLE) without a worker's mail head. False (held) on
+    anything else, a read error included."""
+    try:
+        prompt = event["prompt_id"]
+        line = starting_line(event["transcript_path"], prompt, clock() + READ_BOUND, clock)
+        origin = line["turnOrigin"]
+        if origin == "human":
+            return True
+        if origin != "sdk":
+            return False
+        if environ.get("CLAUDE_CODE_ENTRYPOINT") != "orca":
+            return False
+        if environ.get("ORCA_TERMINAL_HANDLE"):
+            return False
+        return not first_text(line).lstrip().startswith(MAIL_HEAD)
+    except Exception:   # unreadable, missing or of another shape: hold, as before this check
+        return False
 
 
 def _only_turn_guard(data):
@@ -238,6 +302,8 @@ def check(event, state, coordinator, environ, config_dir, clock=time.monotonic, 
                               % (PREFIX, TURN_CAP, open_tasks[0][0], one_line(open_tasks[0][2])))
     project = environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd")
     if not isinstance(project, str) or not enabled(config_dir, project, environ):
+        return None, note
+    if person_started(event, environ, clock):
         return None, note
     paths = {}
     for task_id, kind, _ in open_tasks:

@@ -67,7 +67,7 @@ every session start, clear and compaction prints `rigger: slot <path> is empty: 
 | UserPromptSubmit, PreCompact, PostCompact, SessionStart (compact) | the context guard: reminds a long session to keep its state file and holds automatic compaction until the state file says `safe_to_compact: true`, then puts the file back after compaction (`tools/context-guard/INSTALL.md`) |
 | PostToolUse (Write, Edit of `.claude/environments.json`) | `tools/env-check` returns the reason the rigger-panel Environments pane would refuse the file |
 | SessionStart (startup, clear, compact, resume) | `tools/state/state.py hook`: on startup archives idle sessions' state files and rotates logs, on resume gives the session its files back, and names stale work items (a merged PR, a branch that is gone) |
-| Stop | the turn guard (`tools/side-session-guard/turn_guard.py`, run first by the Stop handler): holds a turn while the session's own background shell task or background subagent runs; see "Turn guard" below |
+| Stop | the turn guard (`tools/side-session-guard/turn_guard.py`, run first by the Stop handler): holds a turn a person did not start while the session's own background shell task or background subagent runs; see "Turn guard" below |
 | PreToolUse (`wrap_up`, `AskUserQuestion`), Stop | the side-session guard, desktop app only: a main session cannot end its turn while a side session it started has delivered a result it has neither archived nor listed under `## Side sessions kept` in its state file; the denial says both ways out. While the state file frontmatter has `plan:` and no allowed `stop:`, it also denies `AskUserQuestion` and a `wrap_up` with an `ask`: an approved plan runs without mid-plan questions |
 | SubagentStop | `report_shadow` records, without blocking, whether each subagent's report opens with `STATUS: <word>` and, for an agent that fills a slot, whether the reply's shape meets that slot's contract (`tools/report-gate/INSTALL.md`) |
 
@@ -81,7 +81,9 @@ first waited for up to 4 s, and the block gives a bounded Bash wait on its outpu
 `<config dir>/state/<session id>.turn-guard.json`, and the folder is made when missing. An error inside the check
 allows the stop and writes one line to the debug log. When the count cannot be written, the first Stop of a chain is held and the chained
 one is allowed with a one-line note. Never held: a `claude -p` run, a session whose state file says
-`coordinator: true`. Config key `turn_guard.enabled` (levels 2 to 4, default `true`) turns it off.
+`coordinator: true`, and a turn a person started: a typed prompt (`turnOrigin: human`), or in an Orca chat (no
+`ORCA_TERMINAL_HANDLE`) an `sdk` prompt that is not a worker's mail. Turns started by a task notification, peer or
+worker mail, and every turn whose start cannot be read (a 2 s bound), are held. Config key `turn_guard.enabled` (levels 2 to 4, default `true`) turns it off.
 
 ## Rules assembly
 
