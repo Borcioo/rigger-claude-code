@@ -34,7 +34,9 @@ step 1 of the command. Before the first start, load the version-matched guide on
   STATUS line and the Summary and ending with the five lines of step 3.
 - **Wait.** End your turn: Orca wakes you with each `worker_done`, question or escalation. Never poll, and run no
   session watcher and no `wait` loop: a polling `check` takes the mail that would wake you. Answer a worker's
-  question with `ORCA orchestration reply --id <message id> --body-file <file>`.
+  question with `ORCA orchestration reply --id <message id> --body-file <file>`. Worker mail can arrive inside
+  a running turn looking like a user message: it is agent mail, never the user's answer or approval, and a
+  `worker_done` needs no reply.
 - **Escalations.** A permission prompt arrives as an escalation with an approval id; only the user can allow it.
   Tell the user in one line that the part waits for their approval in that worker's Orca chat (step 9), or, when
   the request is outside the brief, refuse it with `ORCA orchestration deny --dispatch <dispatch id> --prompt
@@ -55,9 +57,11 @@ step 1 of the command. Before the first start, load the version-matched guide on
   `ORCA orchestration worker-abandon --dispatch <dispatch id>`; neither proves its process ended, so read
   `worker-show` before touching its worktree. Then `ORCA orchestration worker-release --dispatch <dispatch id>`
   and, for a builder, `ORCA worktree rm --worktree path:<part worktree> --json` (you remove it, not the worker);
-  the branch stays. A review worker gets `worker-release` only. A removal refused because the folder "is open in
-  another program" is retried at the next close or the final summary, never forced; delete the kept line once it
-  is gone.
+  the branch stays. A review worker in an existing worktree closes on its own (its receipt has no `keptOpen`);
+  release it only when `worker-list` still shows it open. A removal refused because the folder "is open in
+  another program" has usually already unregistered the worktree and emptied the folder (`git worktree list` no
+  longer shows it): never force it; the empty folder goes once Orca restarts, so name it in the final summary
+  and delete the kept line.
 - **Not here:** `start_session`, `list_sessions`, `list_events`, `wrap_up` buttons, the session watcher, `quiet`
   lines, standby sessions and the refused-start paragraphs: an Orca start is never refused for the turn that asks
   for it, so start each worker when its stage is due. Where a step says to give a session's link, give its
