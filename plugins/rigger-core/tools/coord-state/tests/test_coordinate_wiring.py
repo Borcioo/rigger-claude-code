@@ -88,7 +88,9 @@ class OrcaHostWiring(unittest.TestCase):
                      "--worktree new-child --name <part> --base-branch <integration branch>",
                      "--agent claude --model <model>", "git branch -m <branch>",
                      'orchestration ask --question "<one line>"',
-                     "orchestration send --type worker_done --outcome succeeded --body-file <report file>",
+                     "orchestration send --type worker_done --task-id <task id> --dispatch-id <dispatch id> "
+                     "--outcome succeeded --body-file <report file>",
+                     "never a broad `terminal close`",
                      "orchestration send --to dispatch:<dispatch id>", "orchestration reply --id <message id>",
                      "orchestration deny --dispatch <dispatch id> --prompt <approval id>",
                      "worker-start --task <task id> --retry-of <dispatch id>",

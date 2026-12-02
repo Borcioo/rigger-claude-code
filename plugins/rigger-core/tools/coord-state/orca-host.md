@@ -29,9 +29,11 @@ step 1 of the command. Before the first start, load the version-matched guide on
 - **Brief.** Instead of a scratch report path and `SendMessage`, the brief says: ask the coordinator with
   `ORCA orchestration ask --question "<one line>"` and end your turn (Orca wakes you with the answer; detail goes
   in a file in your worktree's git-ignored scratch folder, named in the question); report with
-  `ORCA orchestration send --type worker_done --outcome succeeded --body-file <report file>` (`failed` only when
-  you could not finish; bad test results are `succeeded` with the problems listed), the report opening with the
-  STATUS line and the Summary and ending with the five lines of step 3.
+  `ORCA orchestration send --type worker_done --task-id <task id> --dispatch-id <dispatch id> --outcome succeeded
+  --body-file <report file>`, exactly once, with the ids and `--from` your dispatch preamble gives, so a stale
+  retry cannot complete another attempt (`failed` only when you could not finish; bad test results are
+  `succeeded` with the problems listed), the report opening with the STATUS line and the Summary and ending with
+  the five lines of step 3.
 - **Wait.** End your turn: Orca wakes you with each `worker_done`, question or escalation. Never poll, and run no
   session watcher and no `wait` loop: a polling `check` takes the mail that would wake you. Answer a worker's
   question with `ORCA orchestration reply --id <message id> --body-file <file>`. Worker mail can arrive inside
@@ -56,7 +58,8 @@ step 1 of the command. Before the first start, load the version-matched guide on
   `ORCA orchestration worker-stop --dispatch <dispatch id>` once the user has dropped its part, else
   `ORCA orchestration worker-abandon --dispatch <dispatch id>`; neither proves its process ended, so read
   `worker-show` before touching its worktree. Then `ORCA orchestration worker-release --dispatch <dispatch id>`
-  and, for a builder, `ORCA worktree rm --worktree path:<part worktree> --json` (you remove it, not the worker);
+  (on `release_pending` or `release_unknown`, do only the recovery its receipt names, never a broad
+  `terminal close`) and, for a builder, `ORCA worktree rm --worktree path:<part worktree> --json` (you remove it, not the worker);
   the branch stays. A review worker in an existing worktree closes on its own (its receipt has no `keptOpen`);
   release it only when `worker-list` still shows it open. A removal refused because the folder "is open in
   another program" has usually already unregistered the worktree and emptied the folder (`git worktree list` no
