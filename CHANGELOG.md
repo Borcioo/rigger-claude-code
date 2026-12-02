@@ -5,10 +5,14 @@ format. Releases are tagged `v<version>`.
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-02
+
 ### Fixed
 
 - rigger-core: the turn guard no longer holds a turn a person started (a typed prompt, or a prompt in an Orca
   chat that is not a worker's mail); turns started by a task notification, peer or worker mail stay held.
+- rigger-core: under host `orca`, a worker's `worker_done` carries its task and dispatch ids, and a
+  `release_pending` or `release_unknown` receipt is followed only by the recovery it names.
 
 ## [0.9.3] - 2026-12-02
 
