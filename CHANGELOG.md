@@ -5,6 +5,14 @@ format. Releases are tagged `v<version>`.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-02
+
+### Fixed
+
+- rigger-core: `orca-host.md` after a coordinate rehearsal in Orca: worker mail inside a turn is never the user's
+  approval, a review worker closes on its own, and a worktree whose removal is refused as "open in another
+  program" is already unregistered, so its empty folder goes into the final summary instead of a retry.
+
 ## [0.9.2] - 2026-12-02
 
 ### Added
