@@ -46,6 +46,7 @@ WAIT_STEPS = 120        # 5 s steps of the wait the block hands the model: 10 mi
 DESCRIPTION_MAX = 60
 TAIL = 256              # bytes read from the end of an output file
 READ_BOUND = 2.0        # seconds one Stop reads the transcript for the turn's starting line
+LINE_MAX = 4 << 20      # bytes of one transcript line held in memory; a longer line is skipped unparsed
 MAIL_HEAD = chr(0x2500) * 4 + " From:"   # how an Orca worker's mail opens
 TRAILER = re.compile(r"\[(?:exited with code -?\d+|killed)\]")
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -146,12 +147,22 @@ def enabled(config_dir, project_dir, environ):
 
 def starting_line(path, prompt, deadline, clock):
     """The first transcript line with `promptId` == `prompt` and a `turnOrigin` key, streamed line by line;
-    None when there is none or the deadline passes first."""
+    None when there is none or the deadline passes first. A line over LINE_MAX bytes is skipped in chunks,
+    never held whole: if it was the starting line, the turn is held."""
     needle = prompt.encode("utf-8")
     with open(path, "rb") as fh:
-        for raw in fh:
+        while True:
             if clock() >= deadline:
                 return None
+            raw = fh.readline(LINE_MAX)
+            if not raw:
+                return None
+            if len(raw) == LINE_MAX and not raw.endswith(b"\n"):
+                while raw and not raw.endswith(b"\n"):
+                    if clock() >= deadline:
+                        return None
+                    raw = fh.readline(LINE_MAX)
+                continue
             if needle not in raw:
                 continue
             line = json.loads(raw)
@@ -159,7 +170,6 @@ def starting_line(path, prompt, deadline, clock):
                 continue
             if "turnOrigin" in line:
                 return line
-    return None
 
 
 def first_text(line):

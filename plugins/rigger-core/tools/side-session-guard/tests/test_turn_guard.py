@@ -486,6 +486,8 @@ class TurnOriginTests(Base):
             ("orca chat: typed, text blocks", [transcript_line(
                 "prompt-1", "sdk", [{"type": "text", "text": "  run the gate"}, {"type": "text", "text": MAIL}])],
              ORCA, False),
+            ("orca chat: typed, quotes worker mail", [transcript_line(
+                "prompt-1", "sdk", "why did this fail? " + MAIL + " worker-1")], ORCA, False),
             ("orca chat: worker mail", [transcript_line(
                 "prompt-1", "sdk", [{"type": "text", "text": "\n " + MAIL + " worker-1\n\ndone"}])], ORCA, True),
             ("orca chat: no text", [transcript_line(
@@ -541,6 +543,32 @@ class TurnOriginTests(Base):
         self.assertLess(peak, 2 * 10 ** 6)
         clock = Ticking()   # the read's deadline passes long before the starting line
         self.assertHeld(self.check([task()], clock=clock))
+
+    def test_a_line_over_the_limit_is_skipped_without_being_held_whole(self):
+        import tracemalloc
+        self.output()
+        # 8x the limit: read whole, either line alone would pass the 4x bound below
+        # it quotes this turn's id mid-line, so a chunk of it would match the id if not skipped as a whole
+        half = "x" * (4 * turn_guard.LINE_MAX + 7)
+        huge = transcript_line("prompt-0", None, half + '"promptId": "prompt-1"' + half, type="assistant")
+        huge_start = transcript_line("prompt-1", "human", "y" * (8 * turn_guard.LINE_MAX))
+        for name, lines, held in (("huge line before the start", [huge, transcript_line("prompt-1", "human")], False),
+                                  ("the starting line itself is huge", [huge_start], True)):
+            with self.subTest(case=name):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(self.counts)
+                self.write(self.transcript, "\n".join([PREVIOUS, FEEDBACK] + lines) + "\n")
+                tracemalloc.start()
+                try:
+                    result = self.check([task()])
+                    peak = tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+                if held:
+                    self.assertHeld(result)
+                else:
+                    self.assertEqual(result, (None, None))
+                self.assertLess(peak, 4 * turn_guard.LINE_MAX)
 
 
 class ConfigTests(Base):
