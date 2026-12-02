@@ -437,6 +437,112 @@ class LogTests(Base):
         self.assertTrue(stderr.getvalue().startswith(turn_guard.PREFIX + " ") and "boom" in stderr.getvalue())
 
 
+MAIL = chr(0x2500) * 4 + " From:"   # an Orca worker's mail opens with box-drawing characters
+ORCA = {"CLAUDE_CODE_ENTRYPOINT": "orca"}
+
+
+def transcript_line(prompt_id, origin=None, content="run the gate", **extra):
+    """A user line as the CLI writes it; `origin` None leaves out `turnOrigin`, as on meta lines."""
+    line = {"parentUuid": None, "isSidechain": False, "type": "user",
+            "message": {"role": "user", "content": content}, "uuid": "u-%s-%s" % (prompt_id, origin),
+            "timestamp": "2026-12-02T10:00:00.000Z", "promptId": prompt_id}
+    if origin is not None:
+        line["turnOrigin"] = origin
+        line["origin"] = {"kind": origin.replace("_", "-")}
+    line.update(extra)
+    return json.dumps(line, ensure_ascii=False)
+
+
+# The previous turn, a person's, quotes this turn's id in its text; the Stop feedback shares the id but
+# carries no turnOrigin, and comes before the starting line.
+PREVIOUS = transcript_line("prompt-0", "human", 'what does "prompt-1" mean in a Stop event?')
+FEEDBACK = transcript_line("prompt-1", None, [{"type": "text", "text": "Stop hook feedback:\nturn-guard: ..."}],
+                           isMeta=True)
+
+
+class Ticking(Clock):
+    """A clock that moves one second each time it is read."""
+
+    def __call__(self):
+        self.now += 1.0
+        return self.now
+
+
+class TurnOriginTests(Base):
+    def setUp(self):
+        super().setUp()
+        pinned = mock.patch.dict(os.environ)
+        pinned.start()
+        self.addCleanup(pinned.stop)
+        for key in ("CLAUDE_CODE_ENTRYPOINT", "ORCA_TERMINAL_HANDLE"):
+            os.environ.pop(key, None)
+
+    def test_a_turn_a_person_started_is_not_held(self):
+        rows = (
+            ("desktop: typed", [transcript_line("prompt-1", "human")], {}, False),
+            ("orca chat: typed", [transcript_line("prompt-1", "sdk")], ORCA, False),
+            ("orca chat: typed, empty handle", [transcript_line("prompt-1", "sdk")],
+             dict(ORCA, ORCA_TERMINAL_HANDLE=""), False),
+            ("orca chat: typed, text blocks", [transcript_line(
+                "prompt-1", "sdk", [{"type": "text", "text": "  run the gate"}, {"type": "text", "text": MAIL}])],
+             ORCA, False),
+            ("orca chat: worker mail", [transcript_line(
+                "prompt-1", "sdk", [{"type": "text", "text": "\n " + MAIL + " worker-1\n\ndone"}])], ORCA, True),
+            ("orca chat: no text", [transcript_line(
+                "prompt-1", "sdk", [{"type": "image", "source": {"type": "base64", "data": ""}}])], ORCA, True),
+            ("orca worker session", [transcript_line("prompt-1", "sdk")],
+             dict(ORCA, ORCA_TERMINAL_HANDLE="structworker_360d412c-0000"), True),
+            ("task notification", [transcript_line("prompt-1", "task_notification",
+                                                   "<task-notification>done</task-notification>")], {}, True),
+            ("orca chat: task notification", [transcript_line(
+                "prompt-1", "task_notification", "<task-notification>done</task-notification>")], ORCA, True),
+            ("peer mail", [transcript_line("prompt-1", "peer", isMeta=True)], {}, True),
+            ("side session start", [transcript_line("prompt-1", "host_synthetic")], {}, True),
+            ("desktop: sdk", [transcript_line("prompt-1", "sdk")], {}, True),
+            ("no line with the prompt id", [], {}, True),
+            ("missing transcript", None, {}, True),
+        )
+        self.output()
+        for name, lines, environ, held in rows:
+            with self.subTest(case=name):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(self.counts)   # each row starts below the caps
+                if lines is None:
+                    os.remove(self.transcript)
+                else:
+                    self.write(self.transcript, "\n".join([PREVIOUS, FEEDBACK] + lines) + "\n")
+                result = self.check([task()], environ=environ)
+                if held:
+                    self.assertHeld(result)
+                else:
+                    self.assertEqual(result, (None, None))
+
+    def test_a_large_transcript_is_read_in_bounded_time_and_memory(self):
+        import tracemalloc
+        self.output()
+        filler = transcript_line("prompt-0", None, [{"type": "tool_result", "content": "x" * 10000}],
+                                 type="assistant")
+        with open(self.transcript, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(PREVIOUS + "\n")
+            for _ in range(3000):   # about 30 MB before the starting line
+                fh.write(filler + "\n")
+            fh.write(FEEDBACK + "\n" + transcript_line("prompt-1", "human") + "\n")
+        self.assertGreater(os.path.getsize(self.transcript), 30 * 10 ** 6)
+        started = time.monotonic()
+        self.assertEqual(turn_guard.check(self.event([task()]), self.state, False, self.environ, self.config),
+                         (None, None))
+        self.assertLess(time.monotonic() - started, turn_guard.READ_BOUND)
+        tracemalloc.start()
+        try:
+            self.assertEqual(self.check([task()]), (None, None))
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 2 * 10 ** 6)
+        clock = Ticking()   # the read's deadline passes long before the starting line
+        self.assertHeld(self.check([task()], clock=clock))
+
+
 class ConfigTests(Base):
     def level_file(self, level, value):
         body = json.dumps({"schema": 1, "turn_guard": {"enabled": value}})
