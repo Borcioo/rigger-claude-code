@@ -285,21 +285,24 @@ Independent.
 
 **Interfaces:**
 - Produces: `move <part> started --evidence <text> [--replan <plan path>]`.
-- A part's fix rounds are its moves into `started` from `built` or `reviewed` since its last
-  `--replan` move.
+- A part's fix rounds are its moves into `started` from `built` or `reviewed`, or from `blocked`
+  when the move into `blocked` came from `built` or `reviewed`, since its last `--replan` move.
 - With one fix round recorded, another such move is refused:
   `coord-state: refused: <part> had its fix round; a second needs --replan <plan path>`, exit 2.
 - With `--replan`:
   - the path must name an existing file, else `coord-state: refused: --replan <path> is not a file`;
   - the move is accepted, the history entry carries `"replan": "<path>"`, and the count restarts.
-- Moves from `blocked` and the first move from `planned` do not count.
+- Moves from `blocked` entered from `planned` or `started`, and the first move from `planned`, do
+  not count.
 
 - [ ] **Step 1: Write the failing tests.**
   - `test_one_fix_round_is_allowed`.
   - `test_a_second_fix_round_without_replan_is_refused`: checks the exact line and exit 2.
   - `test_replan_with_a_file_allows_it_and_is_recorded`.
   - `test_replan_with_a_missing_file_is_refused`.
-  - `test_a_move_from_blocked_does_not_count`.
+  - `test_a_move_from_blocked_entered_from_planned_or_started_does_not_count`.
+  - `test_a_fix_round_through_blocked_counts`: `built`/`reviewed` → `blocked` → `started` is the
+    fix round.
   - `test_the_count_restarts_after_a_replan`: one more fix round is allowed, then refused again.
   - `test_reviewed_to_started_counts`.
   - `test_the_build_move_from_planned_does_not_count`: `planned → started`, then one fix round,

@@ -461,9 +461,33 @@ class FixRounds(Case):
         self.step("built", "reviewed", "started", "built", "reviewed")
         self.assert_second_refused()
 
-    def test_a_move_from_blocked_does_not_count(self):
-        self.ok("move", "p", "started", "--branch", "b")
-        self.step("built", "blocked", "started", "built", "started", "blocked", "started")
+    def test_a_move_from_blocked_entered_from_planned_or_started_does_not_count(self):
+        self.step("blocked", "started", "blocked", "started", "built", "started", "blocked", "started", "built")
+
+    def test_a_fix_round_through_blocked_counts(self):
+        rows = {"built then blocked": ("built", "blocked", "started", "built"),
+                "reviewed then blocked": ("built", "reviewed", "blocked", "started", "built"),
+                "second round through blocked": ("built", "started", "built", "blocked")}
+        for name, states in rows.items():
+            with self.subTest(name):
+                os.remove(self.path)
+                self.ok("init")
+                self.ok("add", "p")
+                self.ok("move", "p", "started", "--branch", "b")
+                self.step(*states)
+                self.assert_second_refused()
+
+    def test_only_a_non_empty_replan_string_restarts_the_count(self):
+        for value in (None, "", 5, ["x"]):
+            with self.subTest(value=value):
+                self.write_parts(p="built")
+                data = json.loads(self.raw().decode("utf-8"))
+                data["parts"]["p"]["history"] = [
+                    {"from": "built", "to": "started", "at": NOW, "evidence": "e"},
+                    {"from": "started", "to": "built", "at": NOW, "evidence": "e", "replan": value}]
+                with open(self.path, "w", encoding="utf-8", newline="\n") as handle:
+                    json.dump(data, handle)
+                self.assert_second_refused()
 
     def test_replan_with_a_file_allows_it_and_is_recorded(self):
         self.ok("move", "p", "started", "--branch", "b")

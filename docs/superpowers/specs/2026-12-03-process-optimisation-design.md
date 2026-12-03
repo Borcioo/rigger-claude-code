@@ -142,9 +142,10 @@ Every break-even below is computed per model, never with one constant.
    - A re-review with no Critical or Important finding in the part's range ends the part's review.
    - A re-review with one stops the part for a re-plan.
    - `coord_state.py` enforces it: it refuses a part's second move into `started` from `built` or
-     `reviewed` since its last re-plan (the first is its one fix round; the build's move from
-     `planned` and moves from `blocked` do not count) unless `--replan <plan path>` names an
-     existing file. The move records the re-plan path.
+     `reviewed`, or from `blocked` entered from one of them, since its last re-plan (the first is its
+     one fix round; the build's move from `planned` and moves from `blocked` entered from `planned`
+     or `started` do not count) unless `--replan <plan path>` names an existing file. The move
+     records the re-plan path.
 6. **Confirming a Critical.** Two fresh agents confirm a Critical only when the author disputes it,
    with a quoted `file:line`. An undisputed Critical goes straight to the fix round. This saves
    wall-clock on every undisputed Critical, not measurable tokens.
