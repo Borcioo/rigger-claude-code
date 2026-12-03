@@ -18,7 +18,7 @@
 - Write for the reader who acts: skills, CLAUDE.md, docs and code comments hold only what changes
   what the reader does or how they read the code. Sources, history, model names and "we decided"
   go in the PR or commit body. Keep a "because…" only where it stops someone from breaking the rule.
-- Tests these rules require are part of the task.
+- Tests these rules require for the changed code are part of the task.
 - A process guard inside the repo (test, lint rule, helper, template) or a tidy-up lands as its own
   PR (own commit only without a remote), never inside the current change; list a guard in the
   final report.
