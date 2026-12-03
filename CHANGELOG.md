@@ -5,6 +5,30 @@ format. Releases are tagged `v<version>`.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-03
+
+### Added
+
+- Gate: `scripts/gate.py` refuses to rerun on a tree and request that already passed within 24 hours
+  (`--force` reruns) and keeps a run history under the git common dir.
+- rigger-core: `coord_state.py` refuses a part's second fix round unless it is re-planned (`--replan`).
+
+### Changed
+
+- rigger-core: later review rounds are scoped: only a part on the risk floor gets a second fresh
+  reviewer, a re-review names the part's merge base, and a part gets at most one fix round and one
+  scoped re-review before a Critical or Important finding stops it for a re-plan.
+- rigger-core: `/rigger-core:coordinate` merges parts ready together as one batch through one pull
+  request and one gate (at most 4 parts; a part on the risk floor merges alone), and every brief
+  opens with the bare `Job: <plan>.<task>.<stage>` line for per-stage cost.
+- rigger-rules: estimates are rescaled per task kind after the first task of each kind merges, and a
+  plan's first task builds the machine checks later tasks rely on.
+
+### Fixed
+
+- Gate: a `status.txt` dated in the future no longer skips the gate; the risk-floor check also reads
+  `hooks` declared in a plugin's `plugin.json`.
+
 ## [0.9.4] - 2026-12-02
 
 ### Fixed
