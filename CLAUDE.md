@@ -6,8 +6,8 @@ change: `CONTRIBUTING.md`.
 
 ## Risk floor
 
-A change to a path below is full risk (every branch, row and stage gets a red run; the review and
-the gate treat it so). A pattern ending in `/` covers every path under it; `*` is one path segment.
+A change to a path below is full risk (every branch, row and stage gets a red run; the review
+treats it so). A pattern ending in `/` covers every path under it; `*` is one path segment.
 `tests/test_risk_floor.py` fails when a hook handler matches no pattern or a pattern matches no
 tracked file. Data migrations and schema changes are on the floor by class; Rigger has none.
 

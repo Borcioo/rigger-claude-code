@@ -2,7 +2,6 @@
 
 import json
 import re
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 
-from test_repo import git_env  # noqa: E402
+from test_repo import tracked_files  # noqa: E402
 
 HEADING = "## Risk floor"
 TOKEN_RE = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\s\"'\\;|&)]+)")
@@ -40,7 +39,12 @@ def handler_paths(plugins_dir):
         for groups in data.get("hooks", {}).values():
             for group in groups:
                 for hook in group.get("hooks", []):
-                    for token in TOKEN_RE.findall(hook.get("command", "")):
+                    command = hook.get("command", "")
+                    tokens = TOKEN_RE.findall(command)
+                    if command.count("CLAUDE_PLUGIN_ROOT") != len(tokens):
+                        raise AssertionError("hook command with a plugin-root form the parser does not read: %s"
+                                             % command)
+                    for token in tokens:
                         paths.add("plugins/%s/%s" % (plugin, token))
     return sorted(paths)
 
@@ -78,12 +82,6 @@ def patterns_without_a_file(text, tracked):
     return [pattern for pattern in patterns if not any(on_floor(path, [pattern]) for path in tracked)]
 
 
-def tracked_files(root=ROOT):
-    out = subprocess.run(["git", "ls-files"], cwd=root, env=git_env(root), capture_output=True, text=True,
-                         encoding="utf-8", check=True).stdout
-    return [line for line in out.splitlines() if line]
-
-
 def write_hooks(plugins_dir, plugin, commands):
     folder = Path(plugins_dir) / plugin / "hooks"
     folder.mkdir(parents=True)
@@ -102,7 +100,7 @@ class RiskFloorTests(unittest.TestCase):
         self.assertEqual(missing, [], "hook handlers on no risk-floor pattern: %s" % missing)
 
     def test_every_floor_pattern_matches_a_tracked_file(self):
-        self.assertEqual(patterns_without_a_file(self.text, tracked_files()), [])
+        self.assertEqual(patterns_without_a_file(self.text, tracked_files(ROOT)), [])
 
     def test_no_patterns_or_no_handlers_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -119,6 +117,23 @@ class RiskFloorTests(unittest.TestCase):
             write_hooks(tmp, "demo", ['sh "${CLAUDE_PLUGIN_ROOT}/bin/py.sh" "${CLAUDE_PLUGIN_ROOT}/tools/known/a.py"',
                                       'python "${CLAUDE_PLUGIN_ROOT}/tools/new/b.py"'])
             self.assertEqual(handlers_off_the_floor(text, tmp), ["plugins/demo/tools/new/b.py"])
+
+    def test_a_command_in_an_unread_form_is_refused(self):
+        for command in ('sh $CLAUDE_PLUGIN_ROOT/bin/py.sh -S x.py',
+                        'cd "${CLAUDE_PLUGIN_ROOT}" && sh tools/x.py',
+                        'sh "${CLAUDE_PLUGIN_ROOT}"/tools/x.py'):
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as tmp:
+                write_hooks(tmp, "demo", [command])
+                with self.assertRaises(AssertionError) as caught:
+                    handler_paths(tmp)
+                self.assertIn(command, str(caught.exception))
+
+    def test_a_star_is_one_path_segment(self):
+        text = "## Risk floor\n\n- `plugins/*/py.sh`\n"
+        self.assertEqual(patterns_without_a_file(text, ["plugins/a/bin/py.sh"]), ["plugins/*/py.sh"])
+
+    def test_the_section_ends_at_the_next_heading(self):
+        self.assertEqual(floor_patterns("## Risk floor\n\n- `a/`\n\n## Other\n\n- `b/`\n"), ["a/"])
 
     def test_a_renamed_path_is_caught(self):
         text = "## Risk floor\n\n- `plugins/a/old/`\n- `plugins/a/kept.py`\n"
