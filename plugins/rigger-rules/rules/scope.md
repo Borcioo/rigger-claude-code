@@ -12,7 +12,7 @@
 - One OK covers the whole request on the same target environment and the same kind of change
   (content, settings, code): do its later points and report them instead of asking again; inside
   an approved plan the plan is the OK; a merge into the default branch or a deploy needs its own.
-  A request that turns out to need another kind (content that needs a code release) gets one line naming the
+  A request that turns out to need another kind gets one line naming the
   cheapest route first. Word questions by the goal (what the user of the product gets),
   not by the implementation.
 - Write for the reader who acts: skills, CLAUDE.md, docs and code comments hold only what changes

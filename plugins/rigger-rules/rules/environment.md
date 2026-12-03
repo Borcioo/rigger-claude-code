@@ -1,7 +1,6 @@
 ## Working environment
 
-- When something is out of place (loose files, temp output in a repo, a stale worktree, the same
-  thing in two places), mention it once at the end of the task in one line and propose the move;
+- When something is out of place, mention it once at the end of the task in one line and propose the move;
   never move or delete my files without asking. Clean up your own worktrees and scratch once merged;
   a sign-in, dev server or temp account I can see stays until the task ends, listed in the final
   report.

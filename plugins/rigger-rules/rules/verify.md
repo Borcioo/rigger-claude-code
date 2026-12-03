@@ -13,8 +13,7 @@
 - Evidence before cause: read the raw log, response or value where it happened, then diagnose.
   Before reporting something removed, fixed or absent, look where it is served or stored now; a 403 or
   a guessed name proves nothing. Before blaming code for a before/after mismatch, list what you
-  ran in between; snapshot the baseline before the first step. Async work (a queued job, a bulk
-  API, a UI still filling) is judged after it settles: poll. Before debugging an error,
+  ran in between; snapshot the baseline before the first step. Async work is judged after it settles: poll. Before debugging an error,
   `rg -i` its text or the tool's name in the folder the `HARNESS_LESSONS_ARCHIVE` environment
   variable names, when it is set. To answer "did X ever happen", aggregate (count per day and
   endpoint, files in date order) and read the newest file alone; never tail a concatenation.
