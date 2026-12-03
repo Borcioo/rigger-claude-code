@@ -4,6 +4,7 @@ import atexit
 import contextlib
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -811,6 +812,41 @@ class ChangedModulesTests(unittest.TestCase):
                 self.assertIn(flag, errors.getvalue())
                 self.assertNotIn("unrecognized arguments", errors.getvalue())
                 self.assertEqual(self.ran, [])
+
+
+# A `shutil.which("<name>")` literal: a test that probes for a tool, and skips without it.
+WHICH_RE = re.compile(r"shutil\.which\(\s*[\"']([\w.+-]+)[\"']")
+WALK_SKIPPED = {".git", ".claude", "node_modules", "__pycache__"}
+
+
+def probed_tools(root):
+    """(files read, {tool name: first file probing it}) over every .py file under a `tests` folder of `root`."""
+    read, found = 0, {}
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [name for name in dirs if name not in WALK_SKIPPED]
+        if "tests" not in Path(folder).relative_to(root).parts:
+            continue
+        for name in files:
+            if name.endswith(".py"):
+                path = Path(folder) / name
+                read += 1
+                for tool in WHICH_RE.findall(path.read_text(encoding="utf-8", errors="replace")):
+                    found.setdefault(tool, path.relative_to(root).as_posix())
+    return read, found
+
+
+class SkipToolsTests(unittest.TestCase):
+    def test_every_probed_tool_is_in_skip_tools(self):
+        # Positive control: a probe written at run time, so this file never holds it as a literal.
+        fixture = Path(tempfile.mkdtemp(prefix="skip-tools-"))
+        self.addCleanup(shutil.rmtree, fixture, True)
+        (fixture / "tests").mkdir()
+        (fixture / "tests" / "probe.py").write_text("import shutil\nshutil." + "which(%r)\n" % "zzz", encoding="utf-8")
+        self.assertEqual(probed_tools(fixture), (1, {"zzz": "tests/probe.py"}))
+        read, found = probed_tools(ROOT)
+        self.assertGreater(read, 0)
+        missing = {tool: path for tool, path in found.items() if tool != "git" and tool not in run_tests.SKIP_TOOLS}
+        self.assertEqual(missing, {})
 
 
 if __name__ == "__main__":
