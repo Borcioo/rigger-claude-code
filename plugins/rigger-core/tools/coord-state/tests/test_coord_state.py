@@ -414,6 +414,99 @@ class ReviewFocus(Case):
         self.assertEqual(os.listdir(self.config), [])
 
 
+class FixRounds(Case):
+    """A part gets one fix round (a move into `started` from `built` or `reviewed`) per plan; another needs
+    `--replan <plan path>`, which restarts the count."""
+
+    def setUp(self):
+        super().setUp()
+        self.ok("init")
+        self.ok("add", "p")
+        self.plan = os.path.join(self.config, "replan.md")
+        with open(self.plan, "w", encoding="utf-8") as handle:
+            handle.write("# re-plan\n")
+
+    def move(self, to, *extra):
+        needs = {"started": ("--evidence", "e"), "built": ("--head", ARGS["head"], "--evidence", "e"),
+                 "reviewed": ("--evidence", "e"), "blocked": ("--evidence", "e")}[to]
+        return self.run_main("move", "p", to, *needs, *extra)
+
+    def step(self, *states):
+        for state in states:
+            code, out = self.move(state)
+            self.assertEqual((code, out), (0, OK + "p %s\n" % state))
+
+    def assert_second_refused(self):
+        before = self.raw()
+        self.assertEqual(self.move("started"),
+                         (2, REFUSED + "p had its fix round; a second needs --replan <plan path>\n"))
+        self.assertEqual(self.raw(), before)
+
+    def test_one_fix_round_is_allowed(self):
+        self.ok("move", "p", "started", "--branch", "b")
+        self.step("built", "started")
+
+    def test_the_build_move_from_planned_does_not_count(self):
+        self.ok("move", "p", "started", "--branch", "b")
+        self.step("built", "started")
+
+    def test_a_second_fix_round_without_replan_is_refused(self):
+        self.ok("move", "p", "started", "--branch", "b")
+        self.step("built", "started", "built")
+        self.assert_second_refused()
+        self.assertEqual(self.part("p")["state"], "built")
+
+    def test_reviewed_to_started_counts(self):
+        self.ok("move", "p", "started", "--branch", "b")
+        self.step("built", "reviewed", "started", "built", "reviewed")
+        self.assert_second_refused()
+
+    def test_a_move_from_blocked_does_not_count(self):
+        self.ok("move", "p", "started", "--branch", "b")
+        self.step("built", "blocked", "started", "built", "started")
+
+    def test_replan_with_a_file_allows_it_and_is_recorded(self):
+        self.ok("move", "p", "started", "--branch", "b")
+        self.step("built", "started", "built")
+        self.assertEqual(self.move("started", "--replan", self.plan), (0, OK + "p started\n"))
+        self.assertEqual(self.part("p")["history"][-1],
+                         {"from": "built", "to": "started", "at": NOW, "evidence": "e", "replan": self.plan})
+
+    def test_replan_with_a_missing_file_is_refused(self):
+        self.ok("move", "p", "started", "--branch", "b")
+        self.step("built", "started", "built")
+        missing = os.path.join(self.config, "missing.md")
+        before = self.raw()
+        self.assertEqual(self.move("started", "--replan", missing),
+                         (2, REFUSED + "--replan %s is not a file\n" % missing))
+        self.assertEqual(self.move("started", "--replan", self.config),
+                         (2, REFUSED + "--replan %s is not a file\n" % self.config))
+        self.assertEqual(self.raw(), before)
+
+    def test_the_count_restarts_after_a_replan(self):
+        self.ok("move", "p", "started", "--branch", "b")
+        self.step("built", "started", "built")
+        self.assertEqual(self.move("started", "--replan", self.plan)[0], 0)
+        self.step("built", "started", "built")
+        self.assert_second_refused()
+
+    def test_replan_must_be_non_empty_without_control_characters(self):
+        self.ok("move", "p", "started", "--branch", "b")
+        self.step("built")
+        before = self.raw()
+        for value in ("", self.plan + "\nx", "a\tb", "a\rb"):
+            with self.subTest(value=value):
+                self.assertEqual(self.move("started", "--replan", value), (2, REFUSED + "bad --replan\n"))
+                self.assertEqual(self.raw(), before)
+
+    def test_replan_goes_only_with_started(self):
+        self.ok("move", "p", "started", "--branch", "b")
+        before = self.raw()
+        self.assertEqual(self.move("built", "--replan", self.plan),
+                         (2, REFUSED + "--replan goes only with started\n"))
+        self.assertEqual(self.raw(), before)
+
+
 class Host(Case):
     def test_host_from_entrypoint_and_path(self):
         for entrypoint, on_path, expected in (("claude-desktop", False, "desktop"), ("claude-desktop", True, "desktop"),
