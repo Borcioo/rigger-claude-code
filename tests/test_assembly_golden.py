@@ -390,6 +390,9 @@ RULES_WORDING = [
     (HEAD_TESTS,
      b'- Anything that can report "nothing" (a leak check, a sweep, a lint, an audit, an aggregate, an\n  eval score, an exclusion pattern) fails on 0 files read or a missing input and gets a positive\n  control it must catch; a diagnostic or a spike gets an input whose answer you already know.\n',
      b'- Anything that can report "nothing" (leak check, sweep, lint, audit, aggregate, eval\n  score, exclusion pattern) fails on 0 files read or a missing input and gets a positive\n  control it must catch; a diagnostic or spike gets an input with a known answer.\n'),
+    (HEAD_TESTS,
+     b'  nothing relies on gets no test but is listed with why. The risk floor (nobody lowers it) is that\n  class, data migrations,',
+     b'  nothing relies on gets no test but is listed with why. The risk floor (nobody lowers it) is those\n  checks, data migrations,'),
     # lessons.md
     (HEAD_LESSONS,
      b'     entry (and its signal_type, if stronger) instead of a new entry; otherwise append it to the\n',

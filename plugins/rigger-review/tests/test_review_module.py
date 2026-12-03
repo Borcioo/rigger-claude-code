@@ -36,6 +36,7 @@ class ReviewerAgentTests(unittest.TestCase):
         self.assertIn("mark one already present at the part's merge base `Pre-existing`, with its evidence", reviewer)
         self.assertIn("A finding introduced after the part's merge base is in the part's range, even outside the "
                       "diff you were given.", reviewer)
+        self.assertIn("the brief names the merge base, else it is the base commit.", reviewer)
 
     def test_the_reviewer_ends_with_the_contract_json(self):
         reviewer = flat(REVIEWER)

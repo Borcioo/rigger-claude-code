@@ -291,7 +291,8 @@ class CoordinateWiring(unittest.TestCase):
     def test_coordinate_marks_a_floor_part_reviewed_after_round_two(self):
         step_four = " ".join(COORDINATE[COORDINATE.index("\n4. "):COORDINATE.index("\n5. ")].split())
         self.assertIn("For a part on the risk floor, `move <part> reviewed` comes after the second round: a fresh "
-                      "agent of the `reviewer` slot reviews again after the first fix round "
+                      "agent of the `reviewer` slot reviews again after the first fix round, as the part's one "
+                      "scoped re-review "
                       "(`orchestrating-subagents`, Fix rounds).", step_four)
         self.assertNotIn("Risk-full", step_four)
 
@@ -302,7 +303,8 @@ class CoordinateWiring(unittest.TestCase):
 
     def test_coordinate_restarts_a_part_after_its_fix_round_only_with_a_re_plan(self):
         step_four = " ".join(COORDINATE[COORDINATE.index("\n4. "):COORDINATE.index("\n5. ")].split())
-        self.assertIn("after its one fix round, a finding in the part's range stops the part for a re-plan, and it "
+        self.assertIn("after its one fix round, a Critical or Important finding in the part's range stops the part "
+                      "for a re-plan, and it "
                       "restarts only with `move <part> started --replan <plan path> --evidence '<finding>'`.",
                       step_four)
 

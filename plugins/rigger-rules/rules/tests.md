@@ -15,8 +15,8 @@
   (capability, ownership, validation guarding storage, visibility, sanitiser, lock, amount) is
   broken once per branch, table row, stage and wiring; other shared infrastructure and migrations
   once per branch up to 5 per check, the rest listed in the report; there only, a surviving mutant
-  nothing relies on gets no test but is listed with why. The risk floor (nobody lowers it) is that
-  class, data migrations, schema changes and the path and symbol patterns under the project
+  nothing relies on gets no test but is listed with why. The risk floor (nobody lowers it) is those
+  checks, data migrations, schema changes and the path and symbol patterns under the project
   CLAUDE.md's `## Risk floor`, if any. Everything else gets one test per behaviour a user would
   notice and one red run per test. A brief or report names which checks it treated as full.
 - Tests check the requirement, never define it. Never special-case or hard-code to pass one;

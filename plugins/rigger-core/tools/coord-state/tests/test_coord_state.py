@@ -253,6 +253,14 @@ class Commands(Case):
                   "wrong shape: part p history entries must be objects"),
                  (b'{"version": 1, "parts": {"p": {"state": "built", "waits_on": [], "history": ["replan"]}}}',
                   "wrong shape: part p history entries must be objects"),
+                 (b'{"version": 1, "parts": {"p": {"state": "built", "waits_on": [], "history": ['
+                  b'{"from": null, "to": "planned", "at": "x", "evidence": null}, 3]}}}',
+                  "wrong shape: part p history entries must be objects"),
+                 (b'{"version": 1, "parts": {"p": {"state": "built", "waits_on": [], "history": ['
+                  b'3, {"from": null, "to": "planned", "at": "x", "evidence": null}]}}}',
+                  "wrong shape: part p history entries must be objects"),
+                 (b'{"version": 1, "parts": {"p": {"state": "built", "waits_on": [], "history": [[]]}}}',
+                  "wrong shape: part p history entries must be objects"),
                  (b'{"version": 1, "par', "unreadable file"),
                  (b'\xff{}', "unreadable file"))
         os.makedirs(self.state_dir)

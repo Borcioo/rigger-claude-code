@@ -177,7 +177,7 @@ failure on the stronger model goes to the user with the diagnosis.
 - The second round's agent of the `reviewer` slot gets the first review's findings with their
   outcomes and the fix diff, and is asked only for what the first did not find; a Critical or
   Important finding of it in the part's range stops the part for a re-plan, as after the
-  re-review, never a third fresh round.
+  re-review, never a third fresh round. On a floor part it is the part's one scoped re-review.
 - A finding is marked `disputed` only with a quoted `file:line` that proves it wrong, and one about
   concurrency, bounds, behaviour or compatibility, authorisation, money or data goes to a fresh
   reviewer first.

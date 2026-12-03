@@ -22,7 +22,7 @@ COMPACT_GUARD = CORE / "tools" / "context-guard" / "compact_guard.py"
 SID = "1234d76d-5612-4458-8c62-41bf0710415f"
 DROPPED_PREFIXES = ("CLAUDE_", "HARNESS_")
 NOTICE = "rigger: Python 3.9+ not found; rigger-core hooks are off\n"
-FLOOR_SENTENCE = ("The risk floor (nobody lowers it) is that class, data migrations, schema changes and the path "
+FLOOR_SENTENCE = ("The risk floor (nobody lowers it) is those checks, data migrations, schema changes and the path "
                   "and symbol patterns under the project CLAUDE.md's `## Risk floor`, if any.")
 UNSAFE = "---\nsafe_to_compact: false\nupdated: 2026-11-03T10:00:00+00:00\n---\n## Goal\nship it\n"
 
@@ -274,7 +274,8 @@ class SecondReviewRoundTests(unittest.TestCase):
         self.assertIn("The second round's agent of the `reviewer` slot gets the first review's findings with "
                       "their outcomes and the fix diff, and is asked only for what the first did not find; a "
                       "Critical or Important finding of it in the part's range stops the part for a re-plan, as "
-                      "after the re-review, never a third fresh round.", fix_rounds())
+                      "after the re-review, never a third fresh round. On a floor part it is the part's one scoped "
+                      "re-review.", fix_rounds())
 
 
 class ReviewScopeTests(unittest.TestCase):
@@ -291,7 +292,9 @@ class ReviewScopeTests(unittest.TestCase):
                  "--replan <plan path>",
                  "a move from `blocked` counts when the part entered `blocked` from `built` or `reviewed`",
                  "only when the author disputes it",
-                 "An undisputed Critical goes straight to the fix round.")
+                 "An undisputed Critical goes straight to the fix round.",
+                 "at once for a Critical in floor code.",
+                 "it reviews whole only the files the first review did not see.")
         text = fix_rounds()
         for rule in rules:
             with self.subTest(rule=rule):
