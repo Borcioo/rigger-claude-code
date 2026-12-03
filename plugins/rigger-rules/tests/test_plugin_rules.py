@@ -514,6 +514,32 @@ class PortedLessonTests(unittest.TestCase):
                       flat_file(CORE / "skills" / "orchestrating-subagents" / "SKILL.md"))
 
 
+class PlansRuleTests(unittest.TestCase):
+    """Estimates are rescaled per task kind and checkers are built first (plans-main.md, plans.md)."""
+
+    def flat(self, name):
+        return " ".join(rules_text("rigger-rules", name).decode("utf-8").split())
+
+    def test_the_plan_rule_rescales_estimates_per_task_kind(self):
+        text = self.flat("plans-main.md")
+        for phrase in ("After the first task of each kind merges", "from its build report", "code and tests apart",
+                       "fixtures, `.po`/`.pot`, lock files and build output",
+                       "record the ratios in the state file",
+                       "per-task cap in its header (default: 4 agent hours)",
+                       "split only where a reviewer could meaningfully reject one task while approving its neighbor"):
+            self.assertIn(phrase, text)
+
+    def test_the_plan_rule_builds_checkers_first(self):
+        text = self.flat("plans-main.md")
+        self.assertIn("Task 1 of a plan builds the cheap machine checks later tasks rely on", text)
+        self.assertIn("expected values of low-risk tests", text)
+
+    def test_the_over_estimate_rule_uses_the_rescaled_estimate(self):
+        text = self.flat("plans.md")
+        self.assertIn("the rescaled estimate where the state file records one", text)
+        self.assertIn("stops and reports before going on", text)
+
+
 class RulesSizeTests(unittest.TestCase):
     def test_rules_text_stays_under_the_ceiling(self):
         root = Path(os.environ.get("RIGGER_RULES_ROOT") or PLUGINS)
