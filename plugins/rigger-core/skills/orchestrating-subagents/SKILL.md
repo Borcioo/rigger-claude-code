@@ -119,10 +119,12 @@ failure on the stronger model goes to the user with the diagnosis.
 - Strongest model for security-sensitive work, design and every final review; `sonnet` for
   mechanical edits and for re-reviews inside a fix round. Never `haiku` for review or
   verification: it reports false findings.
-- To know what one piece of work cost across its agents, make `Job: <id>` the first line of each of
-  its briefs (any label: an issue number, a branch name); the final report then ends with the output
-  of `tools/token-audit/token_audit.py job --job <id> --session <session id>`, run from the
-  rigger-core plugin root.
+- Every brief's first line is the bare `Job: <plan>.<task>.<stage>`, side-session briefs too:
+  `<plan>` is the plan file name without `.md` (outside a plan, a label such as an issue number),
+  `<task>` is `t<N>`, and `<stage>` is one of `build`, `review`, `fix`, `rereview` or `second`.
+  `tools/token-audit/token_audit.py job --job <id> --session <session id>`, run from the rigger-core
+  plugin root, matches the id exactly and reads subagent transcripts only, so a stage's cost is one
+  `job` call per id and a plan's cost is the sum of those calls; the final report ends with them.
 - Run each gate command once yourself before it goes into a brief; pilot one unit the whole way
   (full gates, every test, registry and pinned list it edits) before fanning out or calling units
   file-disjoint. Every count, line number, baseline or code value a plan or brief
@@ -189,7 +191,8 @@ failure on the stronger model goes to the user with the diagnosis.
 - The orchestrator records each finding's outcome in the state file under `## Findings`, one line
   each: `<finding> · <severity> · <outcome>`, the outcome being fixed, disputed, intentional or
   pre-existing-deferred.
-- The orchestrator runs the full gate once per merge point, in the background, not after every
-  agent.
+- The orchestrator runs the full gate once per batch of parts at a merge point (at most 4 parts, a
+  part on the risk floor alone; `/rigger-core:coordinate` step 5), in the background, not after
+  every agent.
 - Update the visible task list when each subagent returns and say how many tasks remain: the user
   follows progress there.

@@ -8,6 +8,8 @@ says "n/a" with a reason; never delete it silently.
 
 ## Brief
 
+Job: <plan>.t<N>.<stage>
+
 **Task:** <one sentence> · **Done when:** <observable acceptance criteria> · **Round:** <0 = first
 build, or fix round n and the finding ids it takes; from n = 2 the re-plan's path>
 

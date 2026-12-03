@@ -334,6 +334,24 @@ class ReviewScopeTests(unittest.TestCase):
                       "with that line.", sentence_with(fix_rounds(), "Inside an approved plan it is a stop"))
 
 
+class JobLineTests(unittest.TestCase):
+    """W6 item 1: one fixed Job line per brief, so a stage's cost is one `job` call."""
+
+    def test_every_brief_opens_with_the_job_line(self):
+        skill = flat(SKILL.read_text(encoding="utf-8"))
+        self.assertIn("Every brief's first line is the bare `Job: <plan>.<task>.<stage>`", skill)
+        stages = sentence_with(skill, "`<stage>` is one of")
+        for stage in ("build", "review", "fix", "rereview", "second"):
+            with self.subTest(stage=stage):
+                self.assertIn("`%s`" % stage, stages)
+        self.assertIn("one `job` call per id", skill)
+
+    def test_the_brief_template_opens_with_the_job_line(self):
+        template = (CORE / "templates" / "implementer-brief.md").read_text(encoding="utf-8")
+        after = [line for line in template.split("\n## Brief\n", 1)[1].splitlines() if line.strip()]
+        self.assertEqual(after[0], "Job: <plan>.t<N>.<stage>")
+
+
 class SlotWordingTests(unittest.TestCase):
     """Phase 2 Task 16: the agent texts name slots or the Skill triggers table (D41, D46, D49); the reviewer
     agent's pins moved with it to the review module."""
