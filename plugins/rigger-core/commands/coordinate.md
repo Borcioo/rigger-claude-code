@@ -132,7 +132,7 @@ one full gate runs on the machine at a time.
    (step 4's snapshot): the batch merges only on a green batch gate, and the merged tree is verified
    against the gated one (`--verify`, elsewhere a tree-id compare). On a red batch, gate the batch
    without the part you suspect; red again, split it in half; the part found goes back with
-   `move <part> started --evidence '<failing check>'`. Its session removes its worktree once it merges (under `cli` and `orca` you do); branches stay. Close a
+   `move <part> started --evidence '<failing check>'`. A merged part's session removes its worktree once it merges (under `cli` and `orca` you do); branches stay. Close a
    session once its result is checked and relayed, except: a
    builder session stays until the review of its part has no finding for it or its fix is verified
    and merged, and the review session until its re-review; list each under `## Side sessions kept`
