@@ -288,11 +288,18 @@ class CoordinateWiring(unittest.TestCase):
         # Rules reach the model as literal text, so `${CLAUDE_PLUGIN_ROOT}` there stays unexpanded.
         self.assertNotIn("${CLAUDE_PLUGIN_ROOT}", STATE_FILE)
 
-    def test_coordinate_marks_a_full_risk_part_reviewed_after_round_two(self):
+    def test_coordinate_marks_a_floor_part_reviewed_after_round_two(self):
         step_four = " ".join(COORDINATE[COORDINATE.index("\n4. "):COORDINATE.index("\n5. ")].split())
-        self.assertIn("For a Risk-full part, `move <part> reviewed` comes after the second round: a fresh agent of "
-                      "the `reviewer` slot reviews again after the first fix round (`orchestrating-subagents`, Fix "
-                      "rounds).", step_four)
+        self.assertIn("For a part on the risk floor, `move <part> reviewed` comes after the second round: a fresh "
+                      "agent of the `reviewer` slot reviews again after the first fix round "
+                      "(`orchestrating-subagents`, Fix rounds).", step_four)
+        self.assertNotIn("Risk-full", step_four)
+
+    def test_coordinate_restarts_a_part_after_its_fix_round_only_with_a_re_plan(self):
+        step_four = " ".join(COORDINATE[COORDINATE.index("\n4. "):COORDINATE.index("\n5. ")].split())
+        self.assertIn("after its one fix round, a finding in the part's range stops the part for a re-plan, and it "
+                      "restarts only with `move <part> started --replan <plan path> --evidence '<finding>'`.",
+                      step_four)
 
     def test_an_empty_reviewer_slot_stops_the_plan_as_goal_unreachable(self):
         step_four = " ".join(COORDINATE[COORDINATE.index("\n4. "):COORDINATE.index("\n5. ")].split())

@@ -22,6 +22,9 @@ COMPACT_GUARD = CORE / "tools" / "context-guard" / "compact_guard.py"
 SID = "1234d76d-5612-4458-8c62-41bf0710415f"
 DROPPED_PREFIXES = ("CLAUDE_", "HARNESS_")
 NOTICE = "rigger: Python 3.9+ not found; rigger-core hooks are off\n"
+FLOOR_SENTENCE = ("The risk floor is that class of checks, data migrations and schema changes, plus the path and "
+                  "symbol patterns under the project CLAUDE.md's `## Risk floor`; nobody lowers it, and a project "
+                  "without the section uses the class alone.")
 UNSAFE = "---\nsafe_to_compact: false\nupdated: 2026-11-03T10:00:00+00:00\n---\n## Goal\nship it\n"
 
 
@@ -235,7 +238,8 @@ class FindingLabelTests(unittest.TestCase):
         self.assertIn("## Fix rounds and progress", skill)
         rounds = " ".join(skill.split("## Fix rounds and progress", 1)[1].split())
         self.assertIn("A `Pre-existing` finding with evidence never enters the author's fix round", rounds)
-        self.assertIn("A Critical finding on a Risk-full change", rounds)
+        self.assertIn("A Critical finding goes to two fresh read-only agents of the `reviewer` slot only when the "
+                      "author disputes it", rounds)
 
 
 def flat(text):
@@ -257,18 +261,53 @@ def sentence_with(text, start):
 
 
 class SecondReviewRoundTests(unittest.TestCase):
-    """Phase 3a D65: a Risk-full change gets a second fresh review round; dismissal needs a quoted line;
+    """A change on the risk floor gets a second fresh review round (W1); dismissal needs a quoted line;
     an empty `reviewer` slot blocks the review."""
 
-    def test_full_risk_changes_get_a_second_round(self):
+    def test_floor_changes_get_a_second_round(self):
         overview = flat(SKILL.read_text(encoding="utf-8").split("\nWords used below.", 1)[0])
         self.assertIn("one review per plan, plus a per-task review for security, data, money and shared "
-                      "infrastructure; a Risk-full change also gets a second fresh reviewer after the first "
-                      "review's fix round;", overview)
+                      "infrastructure; a change on the risk floor also gets a second fresh reviewer after the "
+                      "first review's fix round;", overview)
+        self.assertNotIn("a Risk-full change also gets a second fresh reviewer", overview)
+
+    def test_the_second_round_stops_for_a_re_plan_like_the_re_review(self):
         self.assertIn("The second round's agent of the `reviewer` slot gets the first review's findings with "
-                      "their outcomes and the fix diff, and is asked only for what the first did not find; its "
-                      "Critical and Important findings go through a fix round and a re-review, never a third "
-                      "fresh round.", fix_rounds())
+                      "their outcomes and the fix diff, and is asked only for what the first did not find; a "
+                      "Critical or Important finding of it in the part's range stops the part for a re-plan, as "
+                      "after the re-review, never a third fresh round.", fix_rounds())
+
+
+class ReviewScopeTests(unittest.TestCase):
+    """W1 changes 3-6: the re-review brief names three commits, two tags split findings outside the fix diff,
+    one fix round and one scoped re-review per part, and a Critical is confirmed only when disputed."""
+
+    def test_the_fix_rounds_text_holds_each_rule(self):
+        rules = ("names the part's merge base, its head before the fix and the fix diff",
+                 "A finding introduced between the part's merge base and its head enters the fix round and "
+                 "blocks the merge",
+                 "Only a defect present at the part's merge base is `Pre-existing`",
+                 "A part gets at most one fix round and one scoped re-review",
+                 "a finding in the part's range after that re-review stops the part for a re-plan",
+                 "--replan <plan path>",
+                 "a move from `blocked` counts when the part entered `blocked` from `built` or `reviewed`",
+                 "only when the author disputes it",
+                 "An undisputed Critical goes straight to the fix round.")
+        text = fix_rounds()
+        for rule in rules:
+            with self.subTest(rule=rule):
+                self.assertIn(rule, text)
+
+    def test_risk_full_wording_is_gone(self):
+        text = fix_rounds()
+        for old in ("or on a Risk-full change", "A Critical finding on a Risk-full change",
+                    "a second fix round on one task means re-plan"):
+            with self.subTest(old=old):
+                self.assertNotIn(old, text)
+
+    def test_tests_rule_defines_the_risk_floor(self):
+        rule = flat((CORE.parent / "rigger-rules" / "rules" / "tests.md").read_text(encoding="utf-8"))
+        self.assertIn(FLOOR_SENTENCE, rule)
 
     def test_a_finding_is_disputed_only_with_a_quoted_line(self):
         self.assertIn("A finding is marked `disputed` only with a quoted `file:line` that proves it wrong, and one "

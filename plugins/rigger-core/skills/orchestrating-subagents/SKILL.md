@@ -12,7 +12,7 @@ description: >-
 Overrides superpowers' subagent-driven-development and dispatching-parallel-agents where they
 differ: implementation agents may run in parallel in separate worktrees; a fresh implementation
 agent after the first fix round; one review per plan, plus a per-task review for security, data, money and shared infrastructure; a
-Risk-full change also gets a second fresh reviewer after the first review's fix round; a silent
+change on the risk floor also gets a second fresh reviewer after the first review's fix round; a silent
 agent is checked after 20 minutes.
 
 Words used below. **Risk** is the mark a brief gives its change, `full` or `low`, as the tests
@@ -158,17 +158,26 @@ failure on the stronger model goes to the user with the diagnosis.
 - Fix rounds take Critical and Important findings, and each entry of the reviewer's `SHORTCUTS:` line counts as Important;
   Minor findings go to the phase backlog, fixed once per phase. A finding that needs a design
   decision (new mechanism, global side effect, data deletion) gets a short plan, reviewed before any
-  implementer starts; a second fix round on one task means re-plan. A fix-round or re-review brief carries the findings and nothing else (no "make it cheaper if safe"), naming each finding moved to another task with the task that takes it; a performance change in a safety check
+  implementer starts. A part gets at most one fix round and one scoped re-review: a re-review with no Critical or
+  Important finding in the part's range ends its review, and a finding in the part's range after that re-review stops
+  the part for a re-plan; `coord_state.py` refuses its next `move <part> started` without `--replan <plan path>` (a
+  move from `blocked` counts when the part entered `blocked` from `built` or `reviewed`). A fix-round or re-review brief carries the findings and nothing else (no "make it cheaper if safe"), naming each finding moved to another task with the task that takes it; a performance change in a safety check
   is its own task.
-- A `Pre-existing` finding with evidence never enters the author's fix round: the orchestrator
-  proposes a separate session for it (one per bug, or one for a group of Minor ones).
-- A Critical finding on a Risk-full change goes first to two fresh read-only agents of the `reviewer`
-  slot that check it in the code; it is fixed when both confirm, and on a split the orchestrator
-  decides from their evidence.
-- A re-review gets the fix diff, the findings it answers and the author's red-run output, and re-runs only the red runs (mutations) on changed lines, against every test file that covers them, never every red run of the change; it reviews the whole change again only when the fix touches files the first review did not see, or on a Risk-full change.
+- A re-review brief names the part's merge base, its head before the fix and the fix diff. A finding
+  introduced between the part's merge base and its head enters the fix round and blocks the merge,
+  whatever the fix diff was. Only a defect present at the part's merge base is `Pre-existing`. A
+  `Pre-existing` finding with evidence never enters the author's fix round; the orchestrator files a
+  Minor one to the phase backlog and proposes a separate session for a Critical or Important one
+  (one per bug), at once for a Critical in floor code.
+- A Critical finding goes to two fresh read-only agents of the `reviewer` slot only when the author
+  disputes it with a quoted `file:line`; they check it in the code, it is fixed when both confirm,
+  and on a split the orchestrator decides from their evidence. An undisputed Critical goes straight
+  to the fix round.
+- A re-review gets the fix diff, the findings it answers and the author's red-run output, and re-runs only the red runs (mutations) on changed lines, against every test file that covers them, never every red run of the change; it reviews whole only the files the first review did not see.
 - The second round's agent of the `reviewer` slot gets the first review's findings with their
-  outcomes and the fix diff, and is asked only for what the first did not find; its Critical and
-  Important findings go through a fix round and a re-review, never a third fresh round.
+  outcomes and the fix diff, and is asked only for what the first did not find; a Critical or
+  Important finding of it in the part's range stops the part for a re-plan, as after the
+  re-review, never a third fresh round.
 - A finding is marked `disputed` only with a quoted `file:line` that proves it wrong, and one about
   concurrency, bounds, behaviour or compatibility, authorisation, money or data goes to a fresh
   reviewer first.
