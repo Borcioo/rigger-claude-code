@@ -272,6 +272,11 @@ class CoordinateWiring(unittest.TestCase):
                             "gate the batch without the part you suspect; red again, split it in half",
                             "the part found goes back with `move <part> started"), flat_step(5))
 
+    def test_a_red_batch_spends_only_the_found_parts_fix_round(self):
+        self.assert_all_in(("That move is the found part's fix round; a part past it restarts only with `--replan`.",
+                            "Parts left out while you split stay `reviewed` and wait for the next batch."),
+                           flat_step(5))
+
     def test_a_parts_gate_evidence_names_its_status_file_and_tree(self):
         self.assertIn("its `status.txt` path and the tree id its gate printed", flat_step(3))
         self.assert_all_in(("`gate.py --verify <its status.txt>`",
