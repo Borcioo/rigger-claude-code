@@ -880,7 +880,15 @@ class SameTreeTests(TreeRepoCase):
         self.assert_reruns("--changed-modules", "--base", "start")
 
     def test_a_skipped_linux_leg_pass_does_not_cover_a_run_with_wsl(self):
-        with mock.patch.object(gate.os, "name", "nt"), mock.patch.object(gate, "wsl_path", lambda path: "/mnt/" + "x/repo"):
+        real = gate.build_stages
+
+        def windows_stages(*args, **kwargs):
+            # os.name only while the legs are built: a POSIX pathlib refuses to make paths while it reads "nt".
+            with mock.patch.object(gate.os, "name", "nt"):
+                return real(*args, **kwargs)
+
+        with mock.patch.object(gate, "build_stages", windows_stages), \
+                mock.patch.object(gate, "wsl_path", lambda path: "/mnt/" + "x/repo"):
             self.found = set()
             printed = self.passed()
             self.assertIn("SKIP wsl: " + gate.NO_WSL, printed)
