@@ -443,8 +443,8 @@ class FixRounds(Case):
         self.assertEqual(self.raw(), before)
 
     def test_one_fix_round_is_allowed(self):
-        self.ok("move", "p", "started", "--branch", "b")
-        self.step("built", "started")
+        self.write_parts(p="built")
+        self.step("started")
 
     def test_the_build_move_from_planned_does_not_count(self):
         self.ok("move", "p", "started", "--branch", "b")
@@ -463,7 +463,7 @@ class FixRounds(Case):
 
     def test_a_move_from_blocked_does_not_count(self):
         self.ok("move", "p", "started", "--branch", "b")
-        self.step("built", "blocked", "started", "built", "started")
+        self.step("built", "blocked", "started", "built", "started", "blocked", "started")
 
     def test_replan_with_a_file_allows_it_and_is_recorded(self):
         self.ok("move", "p", "started", "--branch", "b")
