@@ -249,6 +249,10 @@ class Commands(Case):
                   "wrong shape: part p waits_on must be a list of part names"),
                  (b'{"version": 1, "parts": {"p": {"state": "built", "waits_on": [], "history": {}}}}',
                   "wrong shape: part p history must be a list"),
+                 (b'{"version": 1, "parts": {"p": {"state": "built", "waits_on": [], "history": [3]}}}',
+                  "wrong shape: part p history entries must be objects"),
+                 (b'{"version": 1, "parts": {"p": {"state": "built", "waits_on": [], "history": ["replan"]}}}',
+                  "wrong shape: part p history entries must be objects"),
                  (b'{"version": 1, "par', "unreadable file"),
                  (b'\xff{}', "unreadable file"))
         os.makedirs(self.state_dir)
@@ -415,8 +419,8 @@ class ReviewFocus(Case):
 
 
 class FixRounds(Case):
-    """A part gets one fix round (a move into `started` from `built` or `reviewed`) per plan; another needs
-    `--replan <plan path>`, which restarts the count."""
+    """A part gets one fix round (a move into `started` from `built` or `reviewed`, or from `blocked` entered
+    from one of them) per plan; another needs `--replan <plan path>`, which restarts the count."""
 
     def setUp(self):
         super().setUp()
