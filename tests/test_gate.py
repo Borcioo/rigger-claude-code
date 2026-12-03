@@ -1032,7 +1032,7 @@ class SameTreeTests(TreeRepoCase):
         self.assertEqual(writes[0], self.history.read_bytes())
         fields = writes[0].decode("utf-8").split("\t")
         self.assertEqual(fields[1:], [str(self.repo), "t" * 40, "r" * 64, "pass", "forced", "2.5\n"])
-        self.assertRegex(fields[0], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertRegex(fields[0], r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}(:[0-9]{2}){2}Z$")
 
     def test_an_unwritable_history_prints_one_line_and_the_gate_still_runs(self):
         self.history.mkdir(parents=True)
