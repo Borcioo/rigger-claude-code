@@ -382,6 +382,8 @@ def check_job_marker_is_exact():
         put("agent-yes-lf", "Job: ABC-1\nTicket: ABC-1")
         put("agent-yes-crlf", "Job: ABC-1\r\nTicket: ABC-1")
         put("agent-yes-alone", "Job: ABC-1")
+        put("agent-yes-dotted", "Job: plan.t3.review\nTicket: ABC-1")
+        put("agent-no-other-stage", "Job: plan.t3.rereview")
         put("agent-no-prefix", "Job: ABC-10\nTicket: ABC-10")
         put("agent-no-inline", "Please take care of it. Job: ABC-1\nTicket: ABC-1")
         put("agent-no-line2", "Ticket: ABC-1\nJob: ABC-1")
@@ -399,6 +401,8 @@ def check_job_marker_is_exact():
               stems(ta.job_rows(root, "ABC-1", 3650)), ["agent-yes-alone", "agent-yes-crlf", "agent-yes-lf"])
         check("marker: the longer id is its own job",
               stems(ta.job_rows(root, "ABC-10", 3650)), ["agent-no-prefix"])
+        check("marker: a dotted plan id matches its own stage only",
+              stems(ta.job_rows(root, "plan.t3.review", 3650)), ["agent-yes-dotted"])
         check("first_user_text: the first user entry, not a later one",
               ta.first_user_text(os.path.join(root, "proj", "s-mark", "subagents", "agent-no-second-message.jsonl")),
               "Hello")

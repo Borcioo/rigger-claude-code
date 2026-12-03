@@ -71,8 +71,8 @@ one full gate runs on the machine at a time.
    where sessions cannot start (last paragraph) and in "A refused start".
 3. Every brief states: goal, files, what done looks like, which checks fit what the change can
    reach (the session loads the testing skill the Skill triggers table names and runs only those while
-   it works; a side session runs the full gate on its branch before it reports, and you run the full
-   gate only once per merge point), the model it runs on (passed as `model` to `start_session`: the skill's model rule covers
+   it works; a side session runs the full gate on its branch before it reports, and you gate each
+   batch of parts once (step 5)), the model it runs on (passed as `model` to `start_session`: the skill's model rule covers
    sessions too, and a session without it inherits the strongest model), the parts it hands to a
    cheaper worker when its tasks mix risk, and that the session ends each turn with no ask and none
    while its own background run is going: it waits inside the turn and ends with a result or a
@@ -84,7 +84,8 @@ one full gate runs on the machine at a time.
    brief and checked in each report. A build or review brief also names the part's floor hits: its
    paths that match the project CLAUDE.md's `## Risk floor`. A side session saves its final report as a file in the
    scratch folder its brief names, opening with the STATUS line and the Summary, and ends with five
-   lines (head sha, its gate's exit line and counts, open questions, the file's path); read the
+   lines (head sha, its gate's exit line and counts, its `status.txt` path and the tree id its gate
+   printed, open questions, the file's path); read the
    file's head (up to the first `##` after Summary), the whole file only when a decision needs it,
    and hand it to the reviewer by path. Every question and decision goes to you,
    never to the user. The brief says: send your result or question to the coordinator with
@@ -95,9 +96,11 @@ one full gate runs on the machine at a time.
    `.mcp.json`, `mcp` in `.claude/environments.json`) and name in the brief what the part may use.
 4. Check each result against evidence before relaying it. For a side session's branch the
    evidence is: the pushed head equals the reported sha, `git status` in its worktree is
-   clean, and the exit line and counts of its own gate log; plus a focused run of the one or
+   clean, the exit line and counts of its own gate log, and its gate's tree id matching that head
+   (in Rigger `gate.py --verify <its status.txt>`; elsewhere compute `git rev-parse <checked sha>^{tree}`
+   yourself and compare it with the tree id its gate printed); plus a focused run of the one or
    two tests that carry the task's main risk. A side session runs the full gate on its branch
-   before it reports; you run the full gate only once per merge point, never per branch: where
+   before it reports; you gate each batch of parts once (step 5), never per branch: where
    the project has a gate lock, your run blocks every building session. Run it on a detached
    snapshot of the pushed commit (fetch first), never in a side session's worktree, where its edits change the
    tree mid-run: the project's snapshot option where it has one (`--snapshot <ref>`), else
@@ -122,7 +125,14 @@ one full gate runs on the machine at a time.
    `stop: main`, also when it is the integration branch), and call
    `move <part> merged --head <merge sha> --evidence '<text>'` with the evidence
    quoting the user's plan approval (for the default branch, their
-   instruction) in quotes (`"…"`, `“…”` or `„…”`; `--evidence` goes in single quotes, so a straight `"…"` survives the shell). Its session removes its worktree once it merges (under `cli` and `orca` you do); branches stay. Close a
+   instruction) in quotes (`"…"`, `“…”` or `„…”`; `--evidence` goes in single quotes, so a straight `"…"` survives the shell).
+   Parts ready together merge as one batch through one pull request: at most 4 parts, and a part on
+   the risk floor merges alone. The pull request is a candidate branch holding the parts' merges and
+   your `CHANGELOG.md` lines; the body lists each part with its head sha. Gate the batch's head once
+   (step 4's snapshot): the batch merges only on a green batch gate, and the merged tree is verified
+   against the gated one (`--verify`, elsewhere a tree-id compare). On a red batch, gate the batch
+   without the part you suspect; red again, split it in half; the part found goes back with
+   `move <part> started --evidence '<failing check>'`. Its session removes its worktree once it merges (under `cli` and `orca` you do); branches stay. Close a
    session once its result is checked and relayed, except: a
    builder session stays until the review of its part has no finding for it or its fix is verified
    and merged, and the review session until its re-review; list each under `## Side sessions kept`

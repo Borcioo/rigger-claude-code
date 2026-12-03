@@ -258,9 +258,24 @@ class CoordinateWiring(unittest.TestCase):
             step = flat_step(number)
             with self.subTest(step=number):
                 self.assertRegex(step, r"[Aa] side session runs the full gate on its branch before it reports")
-                self.assertIn("you run the full gate only once per merge point", step)
-                self.assertNotIn("the gate are yours, at checkpoints", step)
+                self.assertIn("you gate each batch of parts once (step 5)", step)
+                self.assertNotIn("once per merge point", step)
                 self.assertNotIn("at checkpoints", step)
+        self.assertIn("The orchestrator runs the full gate once per batch of parts", SKILL)
+        self.assertNotIn("once per merge point", SKILL)
+
+    def test_parts_merge_in_batches_through_one_pull_request(self):
+        self.assert_all_in(("Parts ready together merge as one batch through one pull request",
+                            "at most 4 parts", "a part on the risk floor merges alone",
+                            "the body lists each part with its head sha",
+                            "merges only on a green batch gate, and the merged tree is verified against the gated one",
+                            "gate the batch without the part you suspect; red again, split it in half",
+                            "the part found goes back with `move <part> started"), flat_step(5))
+
+    def test_a_parts_gate_evidence_names_its_status_file_and_tree(self):
+        self.assertIn("its `status.txt` path and the tree id its gate printed", flat_step(3))
+        self.assert_all_in(("`gate.py --verify <its status.txt>`",
+                            "compute `git rev-parse <checked sha>^{tree}` yourself"), flat_step(4))
 
     def test_over_the_app_cap_the_user_starts_a_card_and_no_agent_takes_it(self):
         flat = " ".join(COORDINATE.split())
