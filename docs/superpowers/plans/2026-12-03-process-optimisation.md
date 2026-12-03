@@ -263,7 +263,9 @@ Independent of every other task.
   14. Ignore `--force`.
   15. Refuse on `TreeError`.
   16. Open `status.txt` before the check.
-  17. Write the history line in two `os.write` calls.
+  17. Write the history line in two `os.write` calls. A race may survive one run: repeat the
+      test against this mutant until it is red, at most 20 runs, and state the run count; still
+      green after 20, strengthen the test (more lines, a barrier start) before going on.
 - [ ] **Step 6: Run** `python -I tests/test_gate.py` and `python -I tests/test_run_tests.py`.
   Expected: OK, count printed.
 - [ ] **Step 7: Gate.** Run the gate twice on the unchanged tree; the second must print the refusal
@@ -300,6 +302,8 @@ Independent.
   - `test_a_move_from_blocked_does_not_count`.
   - `test_the_count_restarts_after_a_replan`: one more fix round is allowed, then refused again.
   - `test_reviewed_to_started_counts`.
+  - `test_the_build_move_from_planned_does_not_count`: `planned → started`, then one fix round,
+    is accepted.
 - [ ] **Step 2: Run** `python -I plugins/rigger-core/tools/coord-state/tests/test_coord_state.py -k fix_round -k replan`.
   Expected: FAIL on assertions. Stub `--replan` as accepted and ignored first, so the parser does
   not exit.
@@ -309,6 +313,8 @@ Independent.
   2. Count `blocked` moves.
   3. Skip the file check.
   4. Do not restart the count after a re-plan.
+  5. Count only moves from `built` (a `reviewed → started` move is not counted).
+  6. Count the first move from `planned`.
 - [ ] **Step 5: Run** the whole file and `test_coordinate_wiring.py`. Expected: OK.
 - [ ] **Step 6: Commit.** `feat(core): refuse a second fix round without a re-plan`
 

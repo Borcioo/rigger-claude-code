@@ -141,8 +141,9 @@ Every break-even below is computed per model, never with one constant.
 5. **Stop rule.** A part gets at most one fix round and one scoped re-review.
    - A re-review with no Critical or Important finding in the part's range ends the part's review.
    - A re-review with one stops the part for a re-plan.
-   - `coord_state.py` enforces it: it refuses a part's third move into `started` from `built` or
-     `reviewed` (the build, then one fix round, then this) unless `--replan <plan path>` names an
+   - `coord_state.py` enforces it: it refuses a part's second move into `started` from `built` or
+     `reviewed` since its last re-plan (the first is its one fix round; the build's move from
+     `planned` and moves from `blocked` do not count) unless `--replan <plan path>` names an
      existing file. The move records the re-plan path.
 6. **Confirming a Critical.** Two fresh agents confirm a Critical only when the author disputes it,
    with a quoted `file:line`. An undisputed Critical goes straight to the fix round. This saves
@@ -243,10 +244,11 @@ batch:
   gated one (`--verify`, or a tree-id compare elsewhere).
 - **A red batch.** The coordinator gates the batch without the part it suspects. If that is red
   too, it splits the batch in half. The part found sends back with `move <part> started`.
-- **Same-tree reuse.** It fires only when the batch is one part on an unmoved base and the
-  changelog line is already in the gated tree. Then the side session's pass is the gate.
-  - Rigger: `gate.py --verify <its status.txt>`. The side session's closing lines name its
-    `status.txt` path and tree id.
+- **No reuse of a side session's pass.** The coordinator's `CHANGELOG.md` line is on the
+  candidate branch, so the batch head's tree never equals a part's gated tree: every batch gets its
+  own gate, and `gate.py`'s same-tree refusal saves only identical reruns.
+- **Evidence.** The side session's closing lines name its `status.txt` path and tree id.
+  - Rigger: `gate.py --verify <its status.txt>` checks a part's head before it joins a batch.
   - Elsewhere: the coordinator computes `git rev-parse <checked sha>^{tree}` itself and compares it
     with the tree id the side session's gate printed.
 - Part branches stay until the plan ends.
@@ -332,7 +334,7 @@ ratio.
 - worker tool-output tokens by tool
 - the merged parts in the window, so every saving is per merged part
 
-The thresholds below are fixed now and can fail either way. A candidate ships (plan Task 7) only
+The thresholds below are fixed now and can fail either way. A candidate ships (plan Task 8) only
 when its condition holds and its projected saving in weighted cost per merged part is positive. The
 report says which shipped and which did not.
 
