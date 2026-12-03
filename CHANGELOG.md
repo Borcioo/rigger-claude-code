@@ -5,6 +5,12 @@ format. Releases are tagged `v<version>`.
 
 ## [Unreleased]
 
+### Changed
+
+- rigger-rules, rigger-core, rigger-testing: CSS and layout get no unit test and no red run; a
+  visual check proves them. The Tests rule's "one red run per test" had led agents to break CSS on
+  purpose to red-run tests that asserted CSS rule text.
+
 ## [0.10.0] - 2026-12-03
 
 ### Added
