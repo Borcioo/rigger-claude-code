@@ -4,6 +4,34 @@ Claude Code plugin marketplace (`rigger`). Everything under `plugins/` ships to 
 (macOS, Linux, Windows): no absolute paths, no personal or company names. How to test and propose a
 change: `CONTRIBUTING.md`.
 
+## Risk floor
+
+A change to a path below is full risk (every branch, row and stage gets a red run; the review and
+the gate treat it so). A pattern ending in `/` covers every path under it; `*` is one path segment.
+`tests/test_risk_floor.py` fails when a hook handler matches no pattern or a pattern matches no
+tracked file. Data migrations and schema changes are on the floor by class; Rigger has none.
+
+- `plugins/rigger-shellwise/`
+- `plugins/rigger-core/tools/side-session-guard/`
+- `plugins/rigger-core/tools/context-guard/`
+- `plugins/rigger-core/tools/review-scope/`
+- `plugins/rigger-core/tools/slot-check/`
+- `plugins/rigger-core/tools/coord-state/coord_state.py`
+- `plugins/rigger-core/tools/harness_start/`
+- `plugins/rigger-core/tools/state/`
+- `plugins/rigger-core/tools/assemble/`
+- `plugins/rigger-core/tools/env-check/`
+- `plugins/rigger-core/tools/report-gate/`
+- `plugins/rigger-testing/tools/weak-test-guard/`
+- `plugins/rigger-testing/tools/test-evidence/`
+- `plugins/rigger-lessons/hooks/`
+- `plugins/rigger-rules/hooks/worktree_root.sh`
+- `plugins/*/hooks/core_check.sh`
+- `plugins/*/bin/py.sh`
+- `scripts/gate.py`
+- `scripts/run_tests.py`
+- `scripts/sweep.py`
+
 ## Pitfalls
 
 - **`claude plugin validate` and any other `claude` command write into the config dir** (`backups/`, `.claude.json`): run them under a temp `CLAUDE_CONFIG_DIR`, a fresh one per experiment (a plugin left by one run doubles the next run's log lines), never your real one. A `--plugin-dir` run also sets `CLAUDE_CODE_PLUGIN_CACHE_DIR` (where Claude Code keeps installed plugin copies) and `HARNESS_LESSONS_INBOX` to scratch folders and leaves `RIGGER_LESSONS_BATCH` unset, or `py.sh` and `lessons_start` write into your real config.
