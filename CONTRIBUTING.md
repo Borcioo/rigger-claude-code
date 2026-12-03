@@ -101,7 +101,7 @@ A line `request <key>` follows the notes: a sha256 of the legs, the notes, the d
 Python version, the platform and where each tool a test needs is (`run_tests.SKIP_TOOLS`). When
 `status.txt` is under 24 hours old, ends with a pass on the current tree and holds that same request,
 the gate runs nothing, leaves the file as it is, prints
-`# gate already passed on tree <id> <N> s ago (skipped N): <pass line> (rerun with --force)` and
+`# gate already passed on tree <id> <age> s ago (skipped <n>): <pass line> (rerun with --force)` and
 exits 0. The key does not see what lies behind an unchanged path: the WSL distribution's contents, a
 tool upgraded in place, or environment variables such as `RIGGER_*`, `CI` and `GITHUB_ACTIONS`; after
 changing one of those, run with `--force`.

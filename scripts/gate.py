@@ -30,7 +30,7 @@ The status line after TREE is the mode: `mode: full`, or for --changed-modules
 `request <key>` (request_key: the legs, the notes, the denylist's bytes, the Python, the platform, the
 tools of run_tests.SKIP_TOOLS). When <out>/status.txt is under PASS_MAX_AGE old, ends with a pass line
 on the current tree and holds exactly that request line, no leg runs and the file stays as it is:
-stdout gets `# gate already passed on tree <id> <age> ago (skipped N): <pass line> (rerun with --force)`
+stdout gets `# gate already passed on tree <id> <age> s ago (skipped N): <pass line> (rerun with --force)`
 and `# history <path>`, and the exit is 0. Every gate that runs its legs (not one that fails early) and
 every such refusal appends one line to
 <git common dir>/rigger-gate/gate-history.tsv (a temp path without git), tab-separated: UTC time, root,
@@ -59,7 +59,7 @@ cannot be written prints `# history not written: <reason>` and changes nothing e
               base that is not the merge base of --into (default main) and HEAD.
 --into        with --verify only: the branch the change merges into.
 --force       run even when status.txt already vouches for this tree and request. Not with --verify;
-              --snapshot forwards it only when the commit's gate.py holds the text `--force`, else
+              --snapshot forwards it only when the commit's gate.py defines the `--force` option, else
               prints `# snapshot: <sha> predates --force; not forwarded`.
 --snapshot    gate commit REF (fetch first for a pushed branch: `origin/<branch>`) in a detached
               worktree at <main checkout>/.claude/worktrees/gate-<short sha> (never the OS temp folder,
@@ -347,7 +347,7 @@ def earlier_pass(status_path, tree, request, now, max_age=PASS_MAX_AGE):
         text = Path(status_path).read_text(encoding="utf-8")
     except (OSError, ValueError):
         return None
-    if age > max_age:
+    if age < 0 or age > max_age:
         return None
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines:

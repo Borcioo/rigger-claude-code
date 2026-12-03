@@ -33,6 +33,9 @@ def floor_patterns(text):
 def handler_paths(plugins_dir):
     """Every `${CLAUDE_PLUGIN_ROOT}/<path>` token of every hook command, as `plugins/<plugin>/<path>`."""
     paths = set()
+    for manifest in sorted(Path(plugins_dir).glob("*/.claude-plugin/plugin.json")):
+        if "hooks" in json.loads(manifest.read_text(encoding="utf-8")):
+            raise AssertionError("%s declares hooks; the floor reads only hooks/hooks.json" % manifest)
     for hooks_json in sorted(Path(plugins_dir).glob("*/hooks/hooks.json")):
         data = json.loads(hooks_json.read_text(encoding="utf-8"))
         plugin = hooks_json.parent.parent.name
@@ -127,6 +130,23 @@ class RiskFloorTests(unittest.TestCase):
                 with self.assertRaises(AssertionError) as caught:
                     handler_paths(tmp)
                 self.assertIn(command, str(caught.exception))
+
+    def test_a_partly_parsed_command_is_refused(self):
+        command = 'sh "${CLAUDE_PLUGIN_ROOT}/bin/py.sh" -S "$CLAUDE_PLUGIN_ROOT/tools/new/g.py"'
+        with tempfile.TemporaryDirectory() as tmp:
+            write_hooks(tmp, "demo", [command])
+            with self.assertRaises(AssertionError) as caught:
+                handler_paths(tmp)
+            self.assertIn(command, str(caught.exception))
+
+    def test_hooks_declared_in_plugin_json_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "demo" / ".claude-plugin"
+            folder.mkdir(parents=True)
+            (folder / "plugin.json").write_text(json.dumps({"name": "demo", "hooks": {}}), encoding="utf-8")
+            with self.assertRaises(AssertionError) as caught:
+                handler_paths(tmp)
+            self.assertIn("plugin.json", str(caught.exception))
 
     def test_a_star_is_one_path_segment(self):
         text = "## Risk floor\n\n- `plugins/*/py.sh`\n"
