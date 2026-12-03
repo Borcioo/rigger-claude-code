@@ -304,6 +304,94 @@ def _safe_edit_wording(scenario, roots, pieces) -> bool:
     return done
 
 
+# The process-optimisation plan's rule wording: (section heading, frozen text, new text). Later tasks append
+# pairs only. A section the scenario prints must hold the frozen text exactly once.
+HEAD_DEFECTS = '## Recurring defect classes — check while writing, not after review'
+HEAD_ENVIRONMENT = '## Working environment'
+HEAD_PLANS_MAIN = '## Plans: main session'
+HEAD_PLANS = '## Plans'
+HEAD_SCOPE = '## Scope of changes'
+HEAD_VERIFY = '## Verify in the real environment early, and show me'
+WORDING_USED = set()  # indices of the pairs that matched a printed section in some scenario
+RULES_WORDING = [
+    # defects.md
+    (HEAD_DEFECTS,
+     b'  (case, trailing slash, default ports, encoding); prefer identifying a route by its handler over\n  a regex on the path.\n  A test proves such a gate only when it probes a spelling the framework still accepts (one of\n  those variants or another route form), never the canonical one alone.\n- **User-supplied URLs** used later for links or redirects: same-site check on input and on use.\n',
+     b'  (case, trailing slash, default ports, encoding); prefer to identify a route by its handler, not a regex\n  on the path. A test proves such a gate only when it probes a spelling the framework still accepts (one of\n  those variants or another route form), not the canonical one alone.\n- **User-supplied URLs** used for links or redirects: same-site check on input and on use.\n'),
+    (HEAD_DEFECTS,
+     b'- **Text encoding is explicit:** never rely on the platform default when a script writes a file;\n  pass UTF-8, and match text in Unicode mode. Source edits go through the Edit tool or\n',
+     b'- **Text encoding is explicit:** a script that writes a file passes UTF-8, never the platform\n  default; match text in Unicode mode. Source edits go through the Edit tool or\n'),
+    (HEAD_DEFECTS,
+     b'  Decode a file that came from someone else or an e-mail strictly as UTF-8 and look for "?" where\n  letters belong before using it. Never write a `\\uXXXX` escape through the Write/Edit tool\n',
+     b'  Decode a file from someone else or an e-mail strictly as UTF-8 and check for "?" where\n  letters belong before use. Never write a `\\uXXXX` escape through the Write/Edit tool\n'),
+    (HEAD_DEFECTS,
+     b'  replacement state the hit count it expects and fail on a mismatch.\n',
+     b'  replacement state its expected hit count and fail on a mismatch.\n'),
+    (HEAD_DEFECTS,
+     b'  folder outside the repo (the session scratchpad when there is one) and runs by path, both calls\n',
+     b'  folder outside the repo and runs by path, both calls\n'),
+    # environment.md
+    (HEAD_ENVIRONMENT,
+     b'- When something is out of place (loose files, temp output in a repo, a stale worktree, the same\n  thing in two places), mention it once at the end of the task in one line and propose the move;\n',
+     b'- When something is out of place, mention it once at the end of the task in one line and propose the move;\n'),
+    (HEAD_ENVIRONMENT,
+     b'  a sign-in, dev server or temp account I can see stays until the task ends and is listed in the\n  final report.\n- In the Claude desktop app, a side session is a session you started from this one for a part of\n  the work. When one has its result checked and relayed, archive it in that same turn, unless it\n  holds a decision, review, report or discussion I would open it for; archived transcripts stay for\n  audits. With rigger-core installed, its side-session guard refuses a `wrap_up` call or the end of\n  the turn once per finished result while such a session is open and not listed in the state file\n  (rigger-core\'s "State file for long sessions" rule): archive it, or add\n  `<session id>: <why it stays open>` under `## Side sessions kept` in that file.\n',
+     b'  a sign-in, dev server or temp account I can see stays until the task ends, listed in the final\n  report.\n- In the Claude desktop app, a side session is one you started from this one. When it has its\n  result checked and relayed, archive it that same turn unless I would open it for a decision,\n  review, report or discussion (transcripts stay). With rigger-core installed, its side-session\n  guard refuses a `wrap_up` call or the end of the turn once per finished result while such a\n  session is open and not listed in the state file: archive it, or add\n  `<session id>: <why it stays open>` under `## Side sessions kept` there.\n'),
+    (HEAD_ENVIRONMENT,
+     b'  project folder). Any server, plugin or integration counts as installed only after one real call\n  returns a known answer.\n',
+     b'  project folder). A server, plugin or integration counts as installed only after one real call returns a known\n  answer.\n'),
+    (HEAD_ENVIRONMENT,
+     b'  step), write it into that file. Never write a password, token, key or a connection string with\n  credentials, in any field.\n',
+     b'  step), write it into that file. Never write a password, token, key or credentialed connection string in any field.\n'),
+    # plans-main.md
+    (HEAD_PLANS_MAIN,
+     b'  plans skills the Skill triggers table names), the thinking pass (goal, reader,\n  what exists, what can go wrong).\n',
+     b'  plans skills the Skill triggers table names), the thinking pass (goal, reader, what\n  exists, what can go wrong).\n'),
+    (HEAD_PLANS_MAIN,
+     b'  the simpler version and what it drops.\n',
+     b"  the simpler version and what it drops, and a per-task cap in its header (default: 4 agent\n  hours); split only where a reviewer could meaningfully reject one task while approving its\n  neighbor. After the first task of each kind merges, take its ratio from its build report (code\n  and tests apart, excluding fixtures, `.po`/`.pot`, lock files and build output), rescale that\n  kind's other tasks and record the ratios in the state file.\n- Task 1 of a plan builds the cheap machine checks later tasks rely on; write the expected\n  values of low-risk tests in the plan.\n"),
+    (HEAD_PLANS_MAIN,
+     b'  and execution is subagent-driven unless the work is mechanical; otherwise the main session\n  implements it. Review once, at the end, by a strongest-model subagent; per task only for\n  security, data, money and shared infrastructure.\n',
+     b'  and execution is subagent-driven unless mechanical; otherwise the main session implements it.\n  Review once, at the end, by a strongest-model subagent; per task only for security, data, money,\n  shared infrastructure.\n'),
+    # plans.md
+    (HEAD_PLANS,
+     b'  runtime with the exact call and input form the code will use; add dependencies with the install\n',
+     b'  runtime with the exact call and input the code will use; add dependencies with the install\n'),
+    (HEAD_PLANS,
+     b"  external tool's mechanism apart from its package: a wrong platform rejects the code, never the\n  idea.\n- Work past twice its estimate (code and test lines each against their own estimate) stops and\n",
+     b"  external tool's mechanism apart from its package: a wrong platform rejects the code, not the idea.\n- Work past twice its estimate (code and test lines each against their own estimate, the rescaled estimate where the state file records one) stops and\n"),
+    # scope.md
+    (HEAD_SCOPE,
+     b'  options or abstractions for a single use, no reformatting or renaming of adjacent code; removing\n',
+     b'  options or abstractions for a single use, no reformatting or renaming adjacent code; removing\n'),
+    (HEAD_SCOPE,
+     b'  A request that\n  turns out to need another kind (content that needs a code release) gets one line naming the\n  cheapest route before you start. Word questions by the goal (what the user of the product gets),\n',
+     b'  A request that turns out to need another kind gets one line naming the\n  cheapest route first. Word questions by the goal (what the user of the product gets),\n'),
+    # verify.md
+    (HEAD_VERIFY,
+     b'- After each task that changes what I see (a coherent visible change, not every edit), do a short\n',
+     b'- After each task that changes what I see (a coherent visible change), do a short\n'),
+    (HEAD_VERIFY,
+     b"  Before reporting something removed, fixed or absent, look where it is served or stored now; a 403\n  or a guessed name proves nothing. Before blaming code for a before/after mismatch, list what you\n  ran in between; snapshot the baseline before the first step. Async work (a queued job, a bulk\n  API, a UI still filling) is judged after it settles: poll, don't peek. Before debugging an error,\n",
+     b'  Before reporting something removed, fixed or absent, look where it is served or stored now; a 403 or\n  a guessed name proves nothing. Before blaming code for a before/after mismatch, list what you\n  ran in between; snapshot the baseline before the first step. Async work is judged after it settles: poll. Before debugging an error,\n'),
+]
+
+
+def _rules_wording(scenario, roots, pieces) -> bool:
+    """The process-optimisation plan's rule wording replaces frozen text inside the rigger-rules sections."""
+    done = False
+    for i, (key, text) in enumerate(pieces.get("rigger-rules", [])):
+        for at, (heading, old, new) in enumerate(RULES_WORDING):
+            if key == heading:
+                WORDING_USED.add(at)
+                if text.count(old) != 1:
+                    raise AssertionError("the frozen piece %s holds %r %d times, not once" % (key, old, text.count(old)))
+                text = text.replace(old, new)
+                done = True
+        pieces["rigger-rules"][i] = (key, text)
+    return done
+
+
 # D40's fixed list, in the order it is applied; every entry must apply in at least one scenario.
 ALLOWED = [
     ("the rigger-rules table moves to rigger-core and merges the three tables", _merged_table),
@@ -315,6 +403,7 @@ ALLOWED = [
     ("rigger-core gains ## Slots for the main session", _slots_section),
     ("subagents get rigger-core's root line", _core_root_for_subagents),
     ("## Plans: main session names the table, not the slots", _plans_wording),
+    ("the process-optimisation plan's rule wording", _rules_wording),
     ("the lo-fi trap leaves ## Plans: main session for the web-ui-traps skill", _lofi_leaves_plans),
     ("the web-ui-traps trigger row names lo-fi screens", _ui_row_names_lofi),
     ("the state-file section sends work items through the state tool", _state_items),
@@ -775,10 +864,12 @@ class GoldenTest(unittest.TestCase):
 
     def test_every_allowed_difference_applies_somewhere(self):
         used = set()
+        WORDING_USED.clear()
         for scenario in SCENARIOS + NAMED:
             roots, pieces = gb.normalize(FIXTURE.baselines[scenario.baseline_key()], scenario.subagent)
             used.update(apply_allowed(scenario, roots, pieces))
         self.assertEqual([name for name, _ in ALLOWED if name not in used], [])
+        self.assertEqual([i for i in range(len(RULES_WORDING)) if i not in WORDING_USED], [])
 
     def test_merged_table_holds_every_row_of_the_three_tables(self):
         """D40: the 13 rows of the frozen tables and the review module's row, as a multiset, then in D38's order."""

@@ -1,7 +1,7 @@
 ## Scope of changes
 
 - Every changed line traces to the request: minimum code for the task, no unrequested features,
-  options or abstractions for a single use, no reformatting or renaming of adjacent code; removing
+  options or abstractions for a single use, no reformatting or renaming adjacent code; removing
   a container keeps everything else that renders inside it; mention unrelated bugs or dead code
   instead of fixing them in passing.
 - Remove only what your own change made unused.
@@ -12,9 +12,8 @@
 - One OK covers the whole request on the same target environment and the same kind of change
   (content, settings, code): do its later points and report them instead of asking again; inside
   an approved plan the plan is the OK; a merge into the default branch or a deploy needs its own.
-  A request that
-  turns out to need another kind (content that needs a code release) gets one line naming the
-  cheapest route before you start. Word questions by the goal (what the user of the product gets),
+  A request that turns out to need another kind gets one line naming the
+  cheapest route first. Word questions by the goal (what the user of the product gets),
   not by the implementation.
 - Write for the reader who acts: skills, CLAUDE.md, docs and code comments hold only what changes
   what the reader does or how they read the code. Sources, history, model names and "we decided"

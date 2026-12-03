@@ -11,11 +11,10 @@
   role/grant combination.
 - **An identifier shown to a user is reserved:** every minting path honours it, or mint it eagerly.
 - **Compare the way the framework compares:** match routes/paths as the router does
-  (case, trailing slash, default ports, encoding); prefer identifying a route by its handler over
-  a regex on the path.
-  A test proves such a gate only when it probes a spelling the framework still accepts (one of
-  those variants or another route form), never the canonical one alone.
-- **User-supplied URLs** used later for links or redirects: same-site check on input and on use.
+  (case, trailing slash, default ports, encoding); prefer to identify a route by its handler, not a regex
+  on the path. A test proves such a gate only when it probes a spelling the framework still accepts (one of
+  those variants or another route form), not the canonical one alone.
+- **User-supplied URLs** used for links or redirects: same-site check on input and on use.
 - **Secrets:** hash at rest; HMAC with domain-separated keys; constant-time compare; bind signed
   links and proof tokens to something that changes when the subject is recreated or the credential
   they prove changes.
@@ -32,13 +31,13 @@
 - **A phased script saves its state before the first check of a step,** and a precondition on state
   an earlier phase changes applies only to the phases before that change.
 - **Every await inside a time budget has its own bound;** its test stubs a never-settling promise.
-- **Text encoding is explicit:** never rely on the platform default when a script writes a file;
-  pass UTF-8, and match text in Unicode mode. Source edits go through the Edit tool or
+- **Text encoding is explicit:** a script that writes a file passes UTF-8, never the platform
+  default; match text in Unicode mode. Source edits go through the Edit tool or
   `safe_edit.py --path FILE --find TEXT --replace TEXT --count N` (literal, counted; needs rigger-testing), never a heredoc or regex script.
-  Decode a file that came from someone else or an e-mail strictly as UTF-8 and look for "?" where
-  letters belong before using it. Never write a `\uXXXX` escape through the Write/Edit tool
+  Decode a file from someone else or an e-mail strictly as UTF-8 and check for "?" where
+  letters belong before use. Never write a `\uXXXX` escape through the Write/Edit tool
   expecting a literal — build it at runtime or match the decoded text — and make every scripted
-  replacement state the hit count it expects and fail on a mismatch.
+  replacement state its expected hit count and fail on a mismatch.
 - A script over ~10 lines, or one with nested quotes, goes through the Write tool into a scratch
-  folder outside the repo (the session scratchpad when there is one) and runs by path, both calls
+  folder outside the repo and runs by path, both calls
   in one message; a heredoc saves nothing and breaks on quoting.
