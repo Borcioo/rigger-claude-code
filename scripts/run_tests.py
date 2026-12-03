@@ -133,6 +133,8 @@ MODULE_MANIFEST = "rigger-module.json"
 READ_BY = "tests/read_by.json"
 # The file the sweep controls of the gate and of --changed-modules must report (see plant).
 PLANTED = "planted.md"
+# The tools whose absence turns a test file, or a test in it, into a SKIP; the gate's request key holds where each is.
+SKIP_TOOLS = ("sh", "pwsh", "node", "shellcheck", "php", "claude", "wsl", "vm_stat")
 SWEEP_COUNT_RE = re.compile(r"^# files (\d+), findings (\d+)", re.M)
 
 RAN_RE = re.compile(r"^Ran (\d+) tests? in ", re.M)

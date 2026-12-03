@@ -31,6 +31,20 @@ FAIL = python("import sys; print('leg broke'); sys.exit(3)")
 SLEEP = python("import time; time.sleep(60)")
 # The stand-in tree id of the tests that do not run git; the real ones build a throwaway repository.
 FAKE_TREE = "a" * 40
+# Every test's history goes to a temp file, never the real one under the git common dir; only the
+# history_path tests call the real function.
+REAL_HISTORY_PATH = gate.history_path
+HISTORY_DIR = Path(tempfile.mkdtemp(prefix="gate-history-"))
+HISTORY_PATCH = mock.patch.object(gate, "history_path", lambda root: HISTORY_DIR / gate.HISTORY)
+
+
+def setUpModule():
+    HISTORY_PATCH.start()
+
+
+def tearDownModule():
+    HISTORY_PATCH.stop()
+    shutil.rmtree(HISTORY_DIR, ignore_errors=True)
 
 
 def meet(mine, other):
@@ -366,12 +380,13 @@ class PublicGateTests(unittest.TestCase):
         """(exit code, stdout, stderr, the stages run_gate got, its notes); nothing runs."""
         seen = {}
 
-        def fake_run_gate(stages, root, out, notes=()):
+        def fake_run_gate(stages, root, out, notes=(), **kwargs):
             seen["stages"], seen["notes"] = stages, list(notes)
             return True
 
         stdout, stderr = io.StringIO(), io.StringIO()
-        with mock.patch.object(gate, "run_gate", fake_run_gate):
+        # The refusal has its own tests (SameTreeTests); here it would compute the real checkout's tree id.
+        with mock.patch.object(gate, "run_gate", fake_run_gate), mock.patch.object(gate, "refuse_rerun", return_value=False):
             with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                 try:
                     code = gate.main(argv + ["--out", str(self.out)])
@@ -483,6 +498,30 @@ class PublicGateTests(unittest.TestCase):
         self.assertNotIn(term, stdout + stderr + "".join(notes))
 
 
+    def test_every_run_appends_one_history_line(self):
+        history = self.out / "history" / gate.HISTORY
+        tree = "b" * 40
+        for outcome, failed in (("fail", ["tests"]), ("pass", [])):
+            with self.subTest(outcome=outcome):
+                def fake_stage(legs, root, out, status):
+                    return [name for name in failed if name in [leg.name for leg in legs]]
+
+                with mock.patch.object(gate, "history_path", lambda root: history), \
+                        mock.patch.object(gate, "tree_id", return_value=tree), \
+                        mock.patch.object(gate, "run_stage", fake_stage), contextlib.redirect_stdout(io.StringIO()):
+                    code = gate.main(["--out", str(self.out)])
+                self.assertEqual(code, 0 if outcome == "pass" else 1)
+        self.assertTrue(history.is_file(), "no history written")
+        lines = history.read_bytes().decode("utf-8").split("\n")
+        self.assertEqual(lines[-1], "")
+        rows = [line.split("\t") for line in lines[:-1]]
+        self.assertEqual([len(row) for row in rows], [7, 7])
+        self.assertEqual([row[4] for row in rows], ["fail", "pass"])
+        self.assertEqual({(row[1], row[2], row[5]) for row in rows}, {(str(ROOT), tree, "-")})
+        self.assertEqual(len({row[3] for row in rows}), 1)
+        self.assertRegex(rows[0][3], r"^[0-9a-f]{64}$")
+
+
 def forget(function, path, error):
     """shutil.rmtree handler: git object files are read-only on Windows."""
     os.chmod(path, 0o700)
@@ -516,11 +555,25 @@ def init_repo(path):
 class TreeRepoCase(unittest.TestCase):
     """A throwaway repository with one commit; the working tree is clean."""
 
+    # A class that sets this copies one repository built once per class, which saves its git starts per test.
+    copy_template = False
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        if cls.copy_template:
+            cls.template_base = Path(tempfile.mkdtemp(prefix="gate-template-"))
+            cls.addClassCleanup(shutil.rmtree, cls.template_base, False, forget)
+            init_repo(cls.template_base / "repo")
+
     def setUp(self):
         self.base = Path(tempfile.mkdtemp(prefix="gate-"))
         self.addCleanup(shutil.rmtree, self.base, False, forget)
         self.repo = self.base / "repo"
-        init_repo(self.repo)
+        if self.copy_template:
+            shutil.copytree(self.template_base / "repo", self.repo)
+        else:
+            init_repo(self.repo)
         self.idx = self.base / "idx"
         self.idx.mkdir()
 
@@ -675,10 +728,366 @@ class GateTreeTests(TreeRepoCase):
         self.assertIn("cannot compute tree id: boom", status)
         self.assertRegex(status[-1], r"^# gate failed: tree, ")
 
+    def test_the_request_line_follows_the_notes(self):
+        key = "k" * 64
+        out = self.base / "out"
+        out.mkdir()
+        with contextlib.redirect_stdout(io.StringIO()):
+            passed = gate.run_gate([[gate.Leg("a", PASS)]], self.repo, out, notes=["mode: full", "denylist: none"],
+                                   request=key)
+        status = (out / gate.STATUS).read_text(encoding="utf-8").splitlines()
+        self.assertTrue(passed, status)
+        self.assertEqual(status[:4], ["TREE " + self.head_tree(), "mode: full", "denylist: none", "request " + key])
+
     def test_an_out_folder_inside_the_repository_is_not_part_of_the_tree(self):
         passed, _, status = self.run_in(self.repo, [[gate.Leg("a", PASS)]], out=self.repo / "gate-out")
         self.assertTrue(passed, status)
         self.assertEqual(status[0], "TREE " + self.head_tree())
+
+
+# Lines each of two processes appends at once; enough that two writes per line would interleave.
+APPENDS = 1000
+APPENDER = """import pathlib, sys, time
+sys.path.insert(0, sys.argv[1])
+import gate
+path, tag, count, start = pathlib.Path(sys.argv[2]), sys.argv[3], int(sys.argv[4]), pathlib.Path(sys.argv[5])
+(start.parent / ("ready-" + tag)).write_text("x")
+end = time.monotonic() + 30
+while not start.exists() and time.monotonic() < end:
+    pass
+for number in range(count):
+    note = gate.append_history(path, pathlib.Path("/r" + tag * 40), "t" * 40, "%s-%d" % (tag, number), "pass", False, 1.5)
+    if note is not None:
+        sys.exit(note)
+"""
+
+
+class SameTreeTests(TreeRepoCase):
+    """main refuses a rerun on a tree and request that already passed, and keeps a history. No real leg runs."""
+
+    copy_template = True
+
+    def setUp(self):
+        super().setUp()
+        self.out = self.base / "out"
+        self.history = self.base / "history" / gate.HISTORY
+        self.found = {"wsl"}   # the tools shutil.which finds; the request key holds them
+        self.failing = False
+        self.stage_calls = 0
+        for target, value in (
+            ("history_path", lambda root: self.history),
+            ("run_stage", self.fake_stage),
+        ):
+            patcher = mock.patch.object(gate, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(gate.shutil, "which", lambda name: "/x/" + name if name in self.found else None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def fake_stage(self, legs, root, out, status):
+        self.stage_calls += 1
+        for leg in legs:
+            status.tell(("SKIP %s: %s" % (leg.name, leg.skip)) if leg.skip else "PASS %s 0.1 s, count 1" % leg.name)
+        return [leg.name for leg in legs if self.failing and leg.skip is None]
+
+    def gate(self, *argv):
+        """(exit code, stdout, the number of stages run)."""
+        before = self.stage_calls
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            try:
+                code = gate.main([*argv, "--out", str(self.out)], root=self.repo)
+            except Exception as error:   # a gate that crashes neither runs nor refuses
+                self.fail("the gate raised %r" % error)
+        return code, printed.getvalue(), self.stage_calls - before
+
+    def status(self):
+        return (self.out / gate.STATUS).read_bytes()
+
+    def rows(self):
+        self.assertTrue(self.history.is_file(), "no history written")
+        lines = self.history.read_bytes().decode("utf-8").split("\n")
+        self.assertEqual(lines[-1], "")
+        return [line.split("\t") for line in lines[:-1]]
+
+    def passed(self, *argv):
+        code, printed, ran = self.gate(*argv)
+        self.assertEqual((code, ran > 0), (0, True), printed)
+        return printed
+
+    def assert_reruns(self, *argv):
+        code, printed, ran = self.gate(*argv)
+        self.assertNotIn("already passed", printed)
+        self.assertGreater(ran, 0, printed)
+        self.assertEqual(code, 0, printed)
+
+    def assert_refused(self, *argv):
+        code, printed, ran = self.gate(*argv)
+        self.assertEqual((code, ran), (0, 0), printed)
+        self.assertIn("# gate already passed on tree %s " % self.head_tree(), printed)
+
+    # A rerun is refused only on the same tree and request.
+
+    def test_a_pass_on_the_same_tree_and_request_is_not_rerun(self):
+        self.passed()
+        before = self.status()
+        code, printed, ran = self.gate()
+        self.assertEqual((code, ran), (0, 0), printed)
+        lines = printed.splitlines()
+        self.assertEqual(lines[0], "# status %s" % (self.out / gate.STATUS))
+        self.assertRegex(lines[1], r"^# gate already passed on tree %s \d+ s ago \(skipped 0\): # gate passed, .*, tree %s "
+                                   r"\(rerun with --force\)$" % (self.head_tree(), self.head_tree()))
+        self.assertEqual(lines[2], "# history %s" % self.history)
+        self.assertEqual(len(lines), 3, lines)
+        self.assertEqual(self.status(), before)
+        rows = self.rows()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[-1][1:], [str(self.repo), self.head_tree(), rows[0][3], "same-tree", "-", "0.0"])
+
+    def test_force_reruns_the_same_tree(self):
+        self.passed()
+        self.assert_reruns("--force")
+        self.assertEqual(self.rows()[-1][4:6], ["pass", "forced"])
+
+    def test_another_tree_reruns(self):
+        self.passed()
+        self.write("b.txt")
+        self.assert_reruns()
+
+    # Every request input forces a rerun.
+
+    def denylist(self, text="term\n"):
+        path = self.base / "deny.txt"
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+
+    def test_a_denylist_none_pass_does_not_cover_a_denylist_run(self):
+        self.passed()
+        self.assert_reruns("--denylist", self.denylist())
+
+    def test_a_changed_denylist_reruns(self):
+        path = self.denylist("one\n")
+        self.passed("--denylist", path)
+        self.assert_refused("--denylist", path)
+        self.denylist("two\n")
+        self.assert_reruns("--denylist", path)
+
+    def test_a_changed_modules_pass_does_not_cover_a_full_run(self):
+        self.passed("--changed-modules", "--base", "HEAD")
+        self.assert_reruns()
+
+    def test_a_changed_modules_pass_on_another_base_reruns(self):
+        git(self.repo, "branch", "start")
+        self.passed("--changed-modules", "--base", "HEAD")
+        self.assert_refused("--changed-modules", "--base", "HEAD")
+        self.assert_reruns("--changed-modules", "--base", "start")
+
+    def test_a_skipped_linux_leg_pass_does_not_cover_a_run_with_wsl(self):
+        real = gate.build_stages
+
+        def windows_stages(*args, **kwargs):
+            # os.name only while the legs are built: a POSIX pathlib refuses to make paths while it reads "nt".
+            with mock.patch.object(gate.os, "name", "nt"):
+                return real(*args, **kwargs)
+
+        with mock.patch.object(gate, "build_stages", windows_stages), \
+                mock.patch.object(gate, "wsl_path", lambda path: "/mnt/" + "x/repo"):
+            self.found = set()
+            printed = self.passed()
+            self.assertIn("SKIP wsl: " + gate.NO_WSL, printed)
+            self.found = {"wsl"}
+            self.assert_reruns()
+
+    def test_another_python_version_reruns(self):
+        self.passed()
+        with mock.patch.object(gate.sys, "version", sys.version + " other"):
+            self.assert_reruns()
+
+    def test_another_platform_reruns(self):
+        self.passed()
+        with mock.patch.object(gate.platform, "platform", lambda *args, **kwargs: "Other-1.0"):
+            self.assert_reruns()
+
+    def test_a_newly_found_tool_reruns(self):
+        self.passed()
+        self.found = {"wsl", "sh"}
+        self.assert_reruns()
+
+    def test_the_request_key_covers_each_leg_field_and_each_note(self):
+        leg = gate.Leg("a", ["x", "y"])
+        cases = {
+            "base": ([[leg]], ["n"]),
+            "name": ([[leg._replace(name="b")]], ["n"]),
+            "command": ([[leg._replace(command=["x", "z"])]], ["n"]),
+            "skip": ([[leg._replace(skip="why")]], ["n"]),
+            "note": ([[leg]], ["m"]),
+            "more notes": ([[leg]], ["n", "m"]),
+        }
+        keys = {name: gate.request_key(stages, notes, None) for name, (stages, notes) in cases.items()}
+        for name, key in keys.items():
+            self.assertRegex(key, r"^[0-9a-f]{64}$", name)
+        self.assertEqual(len(set(keys.values())), len(keys), keys)
+        self.assertEqual(gate.request_key([[gate.Leg("a", ["x", "y"])]], ["n"], None), keys["base"])
+
+    # A status that cannot vouch for the tree reruns.
+
+    def rewrite_status(self, edit):
+        lines = self.status().decode("utf-8").split("\n")[:-1]
+        (self.out / gate.STATUS).write_bytes(("\n".join(edit(lines)) + "\n").encode("utf-8"))
+
+    def test_a_pass_older_than_a_day_reruns(self):
+        self.passed()
+        path = self.out / gate.STATUS
+        old = time.time() - 86401
+        os.utime(path, (old, old))
+        self.assert_reruns()
+
+    def test_a_status_without_a_request_line_reruns(self):
+        self.passed()
+        self.rewrite_status(lambda lines: [line for line in lines if not line.startswith("request ")])
+        self.assert_reruns()
+
+    def test_two_request_lines_rerun(self):
+        self.passed()
+        self.rewrite_status(lambda lines: [line for line in lines for _ in range(2 if line.startswith("request ") else 1)])
+        self.assert_reruns()
+
+    def test_an_empty_status_reruns(self):
+        # A gate killed before its first line leaves an empty status.
+        self.out.mkdir()
+        (self.out / gate.STATUS).write_bytes(b"")
+        self.assert_reruns()
+
+    def test_an_undecodable_status_reruns(self):
+        self.passed()
+        (self.out / gate.STATUS).write_bytes(self.status() + b"\xff\xfe\n")
+        self.assert_reruns()
+
+    def test_a_refusal_leaves_the_status_time_alone(self):
+        # The age check reads this time: a refusal that touched it would extend the pass's life.
+        self.passed()
+        path = self.out / gate.STATUS
+        earlier = time.time_ns() - 3600 * 10 ** 9
+        os.utime(path, ns=(earlier, earlier))
+        self.assert_refused()
+        self.assertEqual(os.stat(path).st_mtime_ns, earlier)
+
+    def test_a_failed_last_run_reruns(self):
+        self.failing = True
+        code, printed, _ = self.gate()
+        self.assertEqual(code, 1, printed)
+        self.failing = False
+        self.assert_reruns()
+
+    def test_a_pass_line_that_is_not_the_last_line_reruns(self):
+        self.passed()
+        self.rewrite_status(lambda lines: lines + ["START late"])
+        self.assert_reruns()
+
+    def test_a_tree_error_runs_the_gate(self):
+        self.passed()
+        real = gate.tree_id
+        calls = []
+
+        def first_fails(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise gate.TreeError("cannot compute tree id: boom")
+            return real(*args, **kwargs)
+
+        with mock.patch.object(gate, "tree_id", first_fails):
+            self.assert_reruns()
+
+    # Bad inputs are refused.
+
+    def test_an_unreadable_denylist_fails_early(self):
+        folder = self.base / "deny-folder"
+        folder.mkdir()
+        code, printed, ran = self.gate("--denylist", str(folder))
+        self.assertEqual((code, ran), (1, 0), printed)
+        self.assertRegex(self.status().decode("utf-8").splitlines()[-1], r"^# gate failed")
+
+    def test_force_with_verify_is_refused(self):
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit) as raised:
+            gate.main(["--verify", str(self.out / gate.STATUS), "--force"], root=self.repo)
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--force needs a gate run", errors.getvalue())
+
+    # History.
+
+    def test_the_history_lives_in_the_git_common_dir(self):
+        lane = self.base / "lane"
+        git(self.repo, "worktree", "add", "-q", "--detach", str(lane), "HEAD")
+        found = REAL_HISTORY_PATH(lane)
+        expected = self.repo / ".git" / "rigger-gate" / gate.HISTORY
+        self.assertEqual(os.path.normcase(os.path.realpath(found)), os.path.normcase(os.path.realpath(expected)))
+
+    def test_the_history_falls_back_to_temp_without_git(self):
+        plain = self.base / "plain"
+        plain.mkdir()
+        self.assertEqual(REAL_HISTORY_PATH(plain), gate.run_tests.log_path(plain).parent.parent / gate.HISTORY)
+
+    def test_two_appenders_never_tear_a_line(self):
+        start = self.base / "start"
+        procs = [
+            subprocess.Popen([sys.executable, "-I", "-c", APPENDER, str(ROOT / "scripts"), str(self.history), tag,
+                              str(APPENDS), str(start)], stderr=subprocess.PIPE)
+            for tag in "ab"
+        ]
+        # Both children have imported the gate and wait at the start line, so their appends overlap.
+        end = time.monotonic() + 60
+        while not all((self.base / ("ready-" + tag)).exists() for tag in "ab") and time.monotonic() < end:
+            time.sleep(0.01)
+        start.write_text("go")
+        for proc in procs:
+            _, errors = proc.communicate(timeout=120)
+            self.assertEqual(proc.returncode, 0, errors)
+        rows = self.rows()
+        self.assertNotIn(b"\r", self.history.read_bytes())
+        self.assertEqual(len(rows), 2 * APPENDS)
+        self.assertEqual({len(row) for row in rows}, {7})
+        self.assertEqual(sorted(row[3] for row in rows), sorted("%s-%d" % (tag, n) for tag in "ab" for n in range(APPENDS)))
+
+    def test_a_history_line_is_one_write(self):
+        # Two writes per line can interleave with another appender's; the race test above rarely sees it.
+        real, writes = os.write, []
+
+        def recorded(descriptor, data):
+            writes.append(bytes(data))
+            return real(descriptor, data)
+
+        with mock.patch.object(gate.os, "write", recorded):
+            self.assertIsNone(gate.append_history(self.history, self.repo, "t" * 40, "r" * 64, "pass", True, 2.5))
+        self.assertEqual(len(writes), 1, writes)
+        self.assertEqual(writes[0], self.history.read_bytes())
+        fields = writes[0].decode("utf-8").split("\t")
+        self.assertEqual(fields[1:], [str(self.repo), "t" * 40, "r" * 64, "pass", "forced", "2.5\n"])
+        self.assertRegex(fields[0], r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}(:[0-9]{2}){2}Z$")
+
+    def test_a_history_that_cannot_take_the_line_is_reported_not_raised(self):
+        real = os.write
+        cases = {
+            "short write": (self.repo, lambda descriptor, data: real(descriptor, data[:3])),
+            "unencodable root": (Path("repo-" + "\udcff"), real),
+        }
+        for name, (root, write) in cases.items():
+            with self.subTest(name):
+                with mock.patch.object(gate.os, "write", write):
+                    try:
+                        note = gate.append_history(self.history, root, "t" * 40, "r" * 64, "pass", False, 1.0)
+                    except Exception as error:
+                        self.fail("append_history raised %r" % error)
+                self.assertRegex(note or "", r"^# history not written: \S")
+
+    def test_an_unwritable_history_prints_one_line_and_the_gate_still_runs(self):
+        self.history.mkdir(parents=True)
+        code, printed, ran = self.gate()
+        self.assertEqual(code, 0, printed)
+        self.assertGreater(ran, 0)
+        notes = [line for line in printed.splitlines() if line.startswith("# history not written: ")]
+        self.assertEqual(len(notes), 1, printed)
+        self.assertRegex(self.status().decode("utf-8").splitlines()[-1], r"^# gate passed, ")
 
 
 class VerifyTests(TreeRepoCase):
@@ -1114,8 +1523,10 @@ class HostListTests(TreeRepoCase):
 
 # The snapshot's own scripts/gate.py in SnapshotTests: it records where it ran and what it read, waits for
 # the test to edit the source worktree, reads again and exits with the code the commit holds.
+# Like every gate.py before --force, the stub holds the text `--force` without the option.
 SNAPSHOT_STUB = """import os, pathlib, sys, time
-out = pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
+# a gate of this age removes its snapshot with `git worktree remove --force`
+out =pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
 (out / "first.txt").write_text(pathlib.Path("a.txt").read_text())
 (out / "cwd.txt").write_text(os.getcwd())
 (out / "argv.txt").write_text("\\n".join(sys.argv[1:]))
@@ -1307,6 +1718,36 @@ class SnapshotTests(TreeRepoCase):
         self.assertIn("--changed-modules", argv)
         self.assertIn("--release", argv)
 
+    def snapshot_argv(self, *extra):
+        """(exit code, printed, the argv the snapshot's gate got); the child does not run."""
+        seen = {}
+
+        def child(tree, argv):
+            seen["argv"] = argv
+            return 0
+
+        with mock.patch.object(gate, "run_snapshot_child", child), contextlib.redirect_stdout(io.StringIO()) as printed:
+            code = gate.main(["--snapshot", "HEAD", "--out", str(self.out), *extra], root=self.repo)
+        return code, printed.getvalue(), seen.get("argv")
+
+    def test_snapshot_forwards_force_to_a_gate_that_knows_it(self):
+        self.write("scripts/gate.py", SNAPSHOT_STUB + "# parser.add_argument(\"--force\", action=\"store_true\")\n")
+        git(self.repo, "commit", "-q", "-am", "gate knows force")
+        code, printed, argv = self.snapshot_argv("--force")
+        self.assertEqual(code, 0, printed)
+        self.assertIn("--force", argv)
+        self.assertNotIn("predates --force", printed)
+        code, printed, argv = self.snapshot_argv()
+        self.assertNotIn("--force", argv)
+
+    def test_snapshot_drops_force_for_an_older_gate(self):
+        sha = git(self.repo, "rev-parse", "HEAD")
+        code, printed, argv = self.snapshot_argv("--force")
+        self.assertEqual(code, 0, printed)
+        self.assertIsNotNone(argv, printed)
+        self.assertNotIn("--force", argv)
+        self.assertIn("# snapshot: %s predates --force; not forwarded" % sha, printed.splitlines())
+
     def test_snapshot_cannot_go_with_verify(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             gate.main(["--snapshot", "HEAD", "--verify", "status.txt"], root=self.repo)
@@ -1316,9 +1757,12 @@ class MainTests(unittest.TestCase):
     def test_exit_code_follows_the_gate(self):
         out = tempfile.mkdtemp(prefix="gate-")
         self.addCleanup(shutil.rmtree, out, True)
-        argv = ["--denylist", "d", "--out", out]
+        denylist = Path(out) / "d.txt"
+        denylist.write_text("term\n", encoding="utf-8")
+        argv = ["--denylist", str(denylist), "--out", out]
         for passed, code in ((True, 0), (False, 1)):
-            with self.subTest(passed), mock.patch.object(gate, "run_gate", return_value=passed):
+            with self.subTest(passed), mock.patch.object(gate, "run_gate", return_value=passed), \
+                    mock.patch.object(gate, "refuse_rerun", return_value=False):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(gate.main(argv), code)
 

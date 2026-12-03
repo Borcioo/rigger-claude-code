@@ -26,7 +26,16 @@ The Python running this file runs the legs. A leg still running after LEG_TIMEOU
 and everything it started is killed.
 
 The status line after TREE is the mode: `mode: full`, or for --changed-modules
-`mode: changed-modules base <rev> merge-base <sha>, modules <names>`.
+`mode: changed-modules base <rev> merge-base <sha>, modules <names>`. After the notes comes
+`request <key>` (request_key: the legs, the notes, the denylist's bytes, the Python, the platform, the
+tools of run_tests.SKIP_TOOLS). When <out>/status.txt is under PASS_MAX_AGE old, ends with a pass line
+on the current tree and holds exactly that request line, no leg runs and the file stays as it is:
+stdout gets `# gate already passed on tree <id> <age> ago (skipped N): <pass line> (rerun with --force)`
+and `# history <path>`, and the exit is 0. Every gate that runs its legs (not one that fails early) and
+every such refusal appends one line to
+<git common dir>/rigger-gate/gate-history.tsv (a temp path without git), tab-separated: UTC time, root,
+tree, request, `pass`, `fail` or `same-tree`, `forced` or `-`, seconds. A history that
+cannot be written prints `# history not written: <reason>` and changes nothing else.
 
 --denylist    the sweep's private denylist (optional).
 --release     the release gate: --denylist required, plus the denylist control.
@@ -49,6 +58,9 @@ The status line after TREE is the mode: `mode: full`, or for --changed-modules
               working tree again, and a shared path among them exits 1; so does a recorded merge
               base that is not the merge base of --into (default main) and HEAD.
 --into        with --verify only: the branch the change merges into.
+--force       run even when status.txt already vouches for this tree and request. Not with --verify;
+              --snapshot forwards it only when the commit's gate.py holds the text `--force`, else
+              prints `# snapshot: <sha> predates --force; not forwarded`.
 --snapshot    gate commit REF (fetch first for a pushed branch: `origin/<branch>`) in a detached
               worktree at <main checkout>/.claude/worktrees/gate-<short sha> (never the OS temp folder,
               which some legs read as outside every repository), so an edit in any checkout, a side
@@ -62,7 +74,11 @@ The status line after TREE is the mode: `mode: full`, or for --changed-modules
 """
 
 import argparse
+import functools
+import hashlib
+import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -105,6 +121,9 @@ MODE_CHANGED_RE = re.compile(
 DEFAULT_INTO = "main"
 # The line a changed-modules leg prints when it refuses to run; a failed leg's status shows it.
 MODE_REASON_RE = r"^changed-modules: .*; run the gate$"
+# A pass older than this (seconds) never stands in for a rerun.
+PASS_MAX_AGE = 86400
+HISTORY = "gate-history.tsv"
 
 
 class Leg(NamedTuple):
@@ -291,15 +310,144 @@ def run_stage(legs, root, out, status):
             raise
 
 
-def run_gate(stages, root, out, notes=()):
+def request_key(stages, notes, denylist):
+    """A sha256 of everything besides the tree that decides what a gate run checks; ValueError on an unreadable denylist.
+
+    It covers every leg's (name, command, skip) in order, the notes, the denylist's bytes, the Python, the platform
+    and where each tool of run_tests.SKIP_TOOLS is, so a pass under one of these never stands in for another."""
+    if denylist is None:
+        listed = "none"
+    else:
+        try:
+            listed = hashlib.sha256(Path(denylist).read_bytes()).hexdigest()
+        except OSError as error:
+            raise ValueError("cannot read the denylist %s: %s" % (denylist, error))
+    parts = [
+        [[[leg.name, list(leg.command), leg.skip] for leg in stage] for stage in stages],
+        list(notes),
+        listed,
+        sys.version,
+        platform.platform(),
+        [[tool, shutil.which(tool) or "-"] for tool in run_tests.SKIP_TOOLS],
+    ]
+    return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()
+
+
+PASS_LINE_RE = re.compile(r"^# gate passed, .*, tree ([0-9a-f]{40}|[0-9a-f]{64})$")
+SKIPPED_RE = re.compile(r", skipped (\d+), tree ")
+
+
+def earlier_pass(status_path, tree, request, now, max_age=PASS_MAX_AGE):
+    """(pass line, age in seconds, skipped count) when `status_path` is a pass on `tree` under `request`, else None.
+
+    Only a status written within `max_age`, whose last line is the pass line of `tree` and that holds exactly one
+    request line, naming `request`, vouches for a rerun."""
+    try:
+        age = now - os.stat(status_path).st_mtime
+        text = Path(status_path).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    if age > max_age:
+        return None
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return None
+    found = PASS_LINE_RE.match(lines[-1])
+    if not found or found.group(1) != tree:
+        return None
+    requests = [line for line in lines if line.startswith("request ")]
+    if requests != ["request " + request]:
+        return None
+    skipped = SKIPPED_RE.search(lines[-1])
+    return lines[-1], age, int(skipped.group(1)) if skipped else 0
+
+
+def history_path(root):
+    """<git common dir>/rigger-gate/HISTORY, shared by every worktree of the repository; a temp path without git."""
+    try:
+        common = git_list(root, "history", "rev-parse", "--path-format=absolute", "--git-common-dir")[0].strip()
+    except (TreeError, IndexError):
+        return run_tests.log_path(root).parent.parent / HISTORY
+    return Path(common) / "rigger-gate" / HISTORY
+
+
+@functools.lru_cache(maxsize=None)
+def windows_kernel32():
+    """kernel32 with CreateFileW's types declared once per process."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                     wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    return kernel32
+
+
+def open_append(path):
+    """A descriptor every write of which lands whole at the end of `path`, even with another process appending.
+
+    On Windows the C runtime's O_APPEND seeks and then writes, so two writers lose lines: the handle there is
+    opened with FILE_APPEND_DATA alone, which the system appends atomically."""
+    if os.name != "nt":
+        return os.open(str(path), os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o644)
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel32 = windows_kernel32()
+    file_append_data, share_all, open_always, normal = 0x4, 0x7, 4, 0x80
+    handle = kernel32.CreateFileW(str(path), file_append_data, share_all, None, open_always, normal, None)
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return msvcrt.open_osfhandle(handle, 0)
+    except OSError:
+        kernel32.CloseHandle(wintypes.HANDLE(handle))
+        raise
+
+
+def append_history(path, root, tree, request, outcome, forced, seconds):
+    """Append one line to the gate history; None, or `# history not written: <reason>`. Never raises."""
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    fields = [stamp, str(root), tree, request, outcome, "forced" if forced else "-", "%.1f" % seconds]
+    try:
+        line = ("\t".join(field.replace("\t", " ").replace("\n", " ") for field in fields) + "\n").encode("utf-8")
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        descriptor = open_append(path)
+        try:
+            written = os.write(descriptor, line)
+        finally:
+            os.close(descriptor)
+    except (OSError, ValueError) as error:   # ValueError: a path that cannot be encoded (a lone surrogate)
+        return "# history not written: %s" % error
+    if written != len(line):
+        return "# history not written: %d of %d bytes written" % (written, len(line))
+    return None
+
+
+def run_gate(stages, root, out, notes=(), request=None, force=False):
     """True only when at least one leg ran and every leg ended as it should.
 
-    Each of `notes` is a status line printed after the TREE line.
+    Each of `notes` is a status line printed after the TREE line, then `request <request>` when given. The run
+    ends with one history line (`forced` when `force`).
     """
+    started = time.perf_counter()
+    result = {"tree": "-", "passed": False}
+    try:
+        result["passed"] = gate_status(stages, root, out, notes, request, result, started)
+        return result["passed"]
+    finally:
+        note = append_history(history_path(root), root, result["tree"], request or "-",
+                              "pass" if result["passed"] else "fail", force, time.perf_counter() - started)
+        if note is not None:
+            print(note, flush=True)
+
+
+def gate_status(stages, root, out, notes, request, result, started):
     status = Status(out / STATUS)
     skipped = sum(1 for stage in stages for leg in stage if leg.skip is not None)
     ran = sum(1 for stage in stages for leg in stage if leg.skip is None)
-    started = time.perf_counter()
     try:
         try:
             before = tree_id(root, out, skip=out)
@@ -307,9 +455,12 @@ def run_gate(stages, root, out, notes=()):
             status.tell(str(error))
             status.tell("# gate failed: tree, %.1f s" % (time.perf_counter() - started))
             return False
+        result["tree"] = before
         status.tell("TREE " + before)
         for note in notes:
             status.tell(note)
+        if request is not None:
+            status.tell("request " + request)
         failed =[name for stage in stages for name in run_stage(stage, root, out, status) if name]
         try:
             after = tree_id(root, out, skip=out)
@@ -544,9 +695,17 @@ def no_git_env():
     return {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
 
 
-def snapshot_argv(args, out):
-    """The options of this run for the snapshot's own gate.py; paths absolute, since it runs in another folder."""
+# A gate.py that defines the option, not one that merely holds the text (`git worktree remove --force` predates it).
+FORCE_OPTION_RE = re.compile(r"""add_argument\(\s*["']--force["']""")
+
+
+def snapshot_argv(args, out, knows_force=True):
+    """The options of this run for the snapshot's own gate.py; paths absolute, since it runs in another folder.
+
+    --force goes only to a gate that `knows_force`: an older one would refuse the option."""
     argv = ["--out", os.path.abspath(str(out)), "--distro", args.distro]
+    if args.force and knows_force:
+        argv.append("--force")
     if args.denylist is not None:
         argv += ["--denylist", os.path.abspath(args.denylist)]
     if args.release:
@@ -559,7 +718,7 @@ def snapshot_argv(args, out):
 
 
 # The parser's options that snapshot_argv forwards; a test fails when a new option is missing here.
-SNAPSHOT_FORWARDED = {"out", "distro", "denylist", "release", "changed_modules", "base"}
+SNAPSHOT_FORWARDED = {"out", "distro", "denylist", "release", "changed_modules", "base", "force"}
 
 
 def run_snapshot_child(tree, argv):
@@ -651,7 +810,11 @@ def snapshot_gate(ref, args, root, out):
         if not (snapshot / "scripts" / "gate.py").is_file():
             return snapshot_refused(out, "snapshot: %s has no scripts/gate.py" % sha)
         print("# snapshot %s tree %s at %s" % (sha, tree, snapshot), flush=True)
-        return run_snapshot_child(snapshot, snapshot_argv(args, out))
+        knows_force = bool(FORCE_OPTION_RE.search((snapshot / "scripts" / "gate.py").read_text(encoding="utf-8",
+                                                                                             errors="replace")))
+        if args.force and not knows_force:
+            print("# snapshot: %s predates --force; not forwarded" % sha, flush=True)
+        return run_snapshot_child(snapshot, snapshot_argv(args, out, knows_force))
     finally:
         print(remove_snapshot(root, snapshot, admin), flush=True)
 
@@ -669,6 +832,7 @@ def build_parser():
     parser.add_argument("--base", default=None, help="with --changed-modules: the change starts at the merge base with this (default: main)")
     parser.add_argument("--into", default=None, help="with --verify: the branch the change merges into (default: main)")
     parser.add_argument("--snapshot", metavar="REF", help="gate this commit in a detached worktree under .claude/worktrees")
+    parser.add_argument("--force", action="store_true", help="run the gate even when this tree and request already passed")
     return parser
 
 
@@ -685,6 +849,8 @@ def main(argv=None, root=ROOT):
         out = Path(args.out) if args.out else run_tests.log_path(root).with_name("gate")
         return snapshot_gate(args.snapshot, args, root, out)
     if args.verify is not None:
+        if args.force:
+            parser.error("--force needs a gate run")
         code, line = verify(args.verify, root, into=args.into or DEFAULT_INTO)
         print(line, flush=True)
         return code
@@ -719,7 +885,35 @@ def main(argv=None, root=ROOT):
     notes = [mode_note(args, root)] + ([] if args.denylist else ["denylist: none"])
     if not claude:
         notes.append(NO_CLAUDE)
-    return 0 if run_gate(stages, root, out, notes=notes) else 1
+    try:
+        request = request_key(stages, notes, args.denylist)
+    except ValueError as error:
+        return fail_early(out, str(error), leg="denylist")
+    if not args.force and refuse_rerun(root, out, request):
+        return 0
+    return 0 if run_gate(stages, root, out, notes=notes, request=request, force=args.force) else 1
+
+
+def refuse_rerun(root, out, request):
+    """True, after printing why, when <out>/status.txt is a recent pass on this tree under `request`.
+
+    Reads only: the status stays byte-identical. A tree id git cannot give is no refusal."""
+    try:
+        tree = tree_id(root, out, skip=out)
+    except TreeError:
+        return False
+    found = earlier_pass(out / STATUS, tree, request, time.time())
+    if found is None:
+        return False
+    line, age, skipped = found
+    print("# gate already passed on tree %s %d s ago (skipped %d): %s (rerun with --force)" % (tree, age, skipped, line),
+          flush=True)
+    history = history_path(root)
+    print("# history %s" % history, flush=True)
+    note = append_history(history, root, tree, request, "same-tree", False, 0.0)
+    if note is not None:
+        print(note, flush=True)
+    return True
 
 
 if __name__ == "__main__":
