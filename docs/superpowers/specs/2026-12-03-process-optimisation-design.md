@@ -223,7 +223,8 @@ a red test.
   - `forced` or `-`
   - seconds
 
-  Without a common dir it falls back to the temp gate folder and prints the path it used. It writes
+  Without a common dir it falls back to the temp gate folder; a same-tree refusal prints the path
+  it used (`# history <path>`), a run that executes its legs prints only a failed write. It writes
   each line with a single `os.write` on an `O_APPEND` descriptor, so two gates at once never
   interleave a line. This is W6's "the gate always logs TREE": `status.txt` already holds the tree
   id, but it is overwritten per run.
