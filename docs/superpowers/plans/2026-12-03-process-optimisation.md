@@ -307,13 +307,15 @@ Independent.
   - `test_reviewed_to_started_counts`.
   - `test_the_build_move_from_planned_does_not_count`: `planned → started`, then one fix round,
     is accepted.
+  - `test_only_a_non_empty_replan_string_restarts_the_count`: a hand-edited `replan` that is not a
+    non-empty string leaves the count.
 - [ ] **Step 2: Run** `python -I plugins/rigger-core/tools/coord-state/tests/test_coord_state.py -k fix_round -k replan`.
   Expected: FAIL on assertions. Stub `--replan` as accepted and ignored first, so the parser does
   not exit.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Red runs.**
   1. Drop the count check.
-  2. Count `blocked` moves.
+  2. Count moves from `blocked` entered from `planned` or `started`.
   3. Skip the file check.
   4. Do not restart the count after a re-plan.
   5. Count only moves from `built` (a `reviewed → started` move is not counted).

@@ -1,6 +1,7 @@
 {
   "format": 1,
   "readers": {
+    "plugins/rigger-core/tests/test_core_wiring.py": ["rigger-rules"],
     "plugins/rigger-core/tools/assemble/tests/test_assemble.py": ["*"],
     "plugins/rigger-core/tools/assemble/tests/test_config.py": ["rigger-lessons", "rigger-shellwise"],
     "plugins/rigger-core/tools/assemble/tests/test_discover.py": ["*"],

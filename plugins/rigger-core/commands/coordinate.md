@@ -81,7 +81,8 @@ one full gate runs on the machine at a time.
    step lists but the model, fixed at its start); its `standby: ready` note needs no action. A
    session mid-turn receives your message only when that turn ends:
    everything it must know goes in the brief, and a rule found mid-wave is repeated in the next
-   brief and checked in each report. A side session saves its final report as a file in the
+   brief and checked in each report. A build or review brief also names the part's floor hits: its
+   paths that match the project CLAUDE.md's `## Risk floor`. A side session saves its final report as a file in the
    scratch folder its brief names, opening with the STATUS line and the Summary, and ends with five
    lines (head sha, its gate's exit line and counts, open questions, the file's path); read the
    file's head (up to the first `##` after Summary), the whole file only when a decision needs it,
@@ -106,9 +107,12 @@ one full gate runs on the machine at a time.
    other writer is active on those files. After the evidence check, call
    `move <part> built --head <sha> --evidence '<its gate pass line>'`; after a review with no
    finding for the part, `move <part> reviewed --evidence '<review result>'`; a fix round sends it
-   back with `move <part> started --evidence '<finding>'`. For a Risk-full part,
+   back with `move <part> started --evidence '<finding>'`; after its one fix round, a Critical or Important
+   finding in the part's range stops the part for a re-plan, and it restarts only with
+   `move <part> started --replan <plan path> --evidence '<finding>'`. For a part on the risk floor,
    `move <part> reviewed` comes after the second round: a fresh agent of the `reviewer` slot
-   reviews again after the first fix round (`orchestrating-subagents`, Fix rounds). With the
+   reviews again after the first fix round, as the part's one scoped re-review
+   (`orchestrating-subagents`, Fix rounds). With the
    `reviewer` slot empty, the review is blocked: report it as `BLOCKED` with the install line from
    the session notice, or the `slot reviewer` line `/rigger-core:doctor` prints when there is none;
    never skip the review or give it to an agent outside the slot. That part

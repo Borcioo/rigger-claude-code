@@ -210,6 +210,8 @@ def check_shape(data):
             raise Refused("wrong shape: part %s waits_on must be a list of part names" % name)
         if not isinstance(entry.get("history"), list):
             raise Refused("wrong shape: part %s history must be a list" % name)
+        if not all(isinstance(move, dict) for move in entry["history"]):
+            raise Refused("wrong shape: part %s history entries must be objects" % name)
 
 
 def load(path):

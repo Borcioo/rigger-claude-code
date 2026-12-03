@@ -312,6 +312,9 @@ HEAD_PLANS_MAIN = '## Plans: main session'
 HEAD_PLANS = '## Plans'
 HEAD_SCOPE = '## Scope of changes'
 HEAD_VERIFY = '## Verify in the real environment early, and show me'
+HEAD_TESTS = '## Tests'
+HEAD_LESSONS = '## Learn continuously, without being asked (hard rule)'
+HEAD_TALK = '## Talking to me'
 WORDING_USED = set()  # indices of the pairs that matched a printed section in some scenario
 RULES_WORDING = [
     # defects.md
@@ -374,21 +377,53 @@ RULES_WORDING = [
     (HEAD_VERIFY,
      b"  Before reporting something removed, fixed or absent, look where it is served or stored now; a 403\n  or a guessed name proves nothing. Before blaming code for a before/after mismatch, list what you\n  ran in between; snapshot the baseline before the first step. Async work (a queued job, a bulk\n  API, a UI still filling) is judged after it settles: poll, don't peek. Before debugging an error,\n",
      b'  Before reporting something removed, fixed or absent, look where it is served or stored now; a 403 or\n  a guessed name proves nothing. Before blaming code for a before/after mismatch, list what you\n  ran in between; snapshot the baseline before the first step. Async work is judged after it settles: poll. Before debugging an error,\n'),
+    # tests.md
+    (HEAD_TESTS,
+     b'  specs. Say which tests ran and why. Lint every file the commit holds (or everything), never a\n',
+     b'  specs. Say which tests ran and why. Lint every file the commit holds (or all), never a\n'),
+    (HEAD_TESTS,
+     b'- A test is evidence only if it can fail: show it red on its own assertion, not on an import or\n',
+     b'- A test is evidence only if it can fail: show it red on its own assertion, not an import or\n'),
+    (HEAD_TESTS,
+     b'  nothing relies on gets no test but is listed with why. Everything else gets one test per\n  behaviour a user would notice and one red run per test. A brief or report names which checks it\n  treated as full.\n- Tests check the requirement; they do not define it. Never special-case or hard-code to pass one;\n',
+     b"  nothing relies on gets no test but is listed with why. The risk floor (nobody lowers it) is that\n  class, data migrations, schema changes and the path and symbol patterns under the project\n  CLAUDE.md's `## Risk floor`, if any. Everything else gets one test per behaviour a user would\n  notice and one red run per test. A brief or report names which checks it treated as full.\n- Tests check the requirement, never define it. Never special-case or hard-code to pass one;\n"),
+    (HEAD_TESTS,
+     b'- Anything that can report "nothing" (a leak check, a sweep, a lint, an audit, an aggregate, an\n  eval score, an exclusion pattern) fails on 0 files read or a missing input and gets a positive\n  control it must catch; a diagnostic or a spike gets an input whose answer you already know.\n',
+     b'- Anything that can report "nothing" (leak check, sweep, lint, audit, aggregate, eval\n  score, exclusion pattern) fails on 0 files read or a missing input and gets a positive\n  control it must catch; a diagnostic or spike gets an input with a known answer.\n'),
+    (HEAD_TESTS,
+     b'  nothing relies on gets no test but is listed with why. The risk floor (nobody lowers it) is that\n  class, data migrations,',
+     b'  nothing relies on gets no test but is listed with why. The risk floor (nobody lowers it) is those\n  checks, data migrations,'),
+    # lessons.md
+    (HEAD_LESSONS,
+     b'     entry (and its signal_type, if stronger) instead of a new entry; otherwise append it to the\n',
+     b'     entry (and its signal_type, if stronger); otherwise append it to the\n'),
+    (HEAD_LESSONS,
+     b'  `~/.claude`), created if missing: the rigger-rules loader prints every file in that folder at\n  session start, so the rule applies from the next session (without rigger-rules installed nothing\n  prints that folder). Files in the plugin cache are never edited, and nothing needs updating.\n',
+     b'  `~/.claude`), created if missing: the rigger-rules loader, when installed, prints every file in\n  that folder at session start, so the rule applies from the next session. Files in the plugin cache are never edited, and nothing needs updating.\n'),
+    (HEAD_LESSONS,
+     b'  (shared helper, a lint or test that fails on the pattern, template, review-checklist item, hook)\n',
+     b'  (shared helper, lint or test failing on the pattern, template, review-checklist item, hook)\n'),
+    # talk.md
+    (HEAD_TALK,
+     b'- Write like reference docs, not prose: anything beyond one fact goes into a table, a short list\n  or a small diagram (flow, structure) when that is clearer; terse cells, no walls of text.\n',
+     b'- Write like reference docs: anything beyond one fact goes into a table, a short list or a\n  small diagram when clearer; terse cells, no walls of text.\n'),
 ]
 
 
 def _rules_wording(scenario, roots, pieces) -> bool:
-    """The process-optimisation plan's rule wording replaces frozen text inside the rigger-rules sections."""
+    """The process-optimisation plan's rule wording replaces frozen text inside the rules sections of any module;
+    a user's rules.d text (`personal`) is never frozen plugin text."""
     done = False
-    for i, (key, text) in enumerate(pieces.get("rigger-rules", [])):
-        for at, (heading, old, new) in enumerate(RULES_WORDING):
-            if key == heading:
-                WORDING_USED.add(at)
-                if text.count(old) != 1:
-                    raise AssertionError("the frozen piece %s holds %r %d times, not once" % (key, old, text.count(old)))
-                text = text.replace(old, new)
-                done = True
-        pieces["rigger-rules"][i] = (key, text)
+    for module in [m for m in pieces if m != "personal"]:
+        for i, (key, text) in enumerate(pieces[module]):
+            for at, (heading, old, new) in enumerate(RULES_WORDING):
+                if key == heading:
+                    WORDING_USED.add(at)
+                    if text.count(old) != 1:
+                        raise AssertionError("the frozen piece %s holds %r %d times, not once" % (key, old, text.count(old)))
+                    text = text.replace(old, new)
+                    done = True
+            pieces[module][i] = (key, text)
     return done
 
 
