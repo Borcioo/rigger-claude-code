@@ -942,6 +942,13 @@ class SameTreeTests(TreeRepoCase):
         os.utime(path, (old, old))
         self.assert_reruns()
 
+    def test_a_pass_from_the_future_reruns(self):
+        self.passed()
+        path = self.out / gate.STATUS
+        future = time.time() + 2 * 86400
+        os.utime(path, (future, future))
+        self.assert_reruns()
+
     def test_a_status_without_a_request_line_reruns(self):
         self.passed()
         self.rewrite_status(lambda lines: [line for line in lines if not line.startswith("request ")])
@@ -1526,7 +1533,7 @@ class HostListTests(TreeRepoCase):
 # Like every gate.py before --force, the stub holds the text `--force` without the option.
 SNAPSHOT_STUB = """import os, pathlib, sys, time
 # a gate of this age removes its snapshot with `git worktree remove --force`
-out =pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
+out = pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
 (out / "first.txt").write_text(pathlib.Path("a.txt").read_text())
 (out / "cwd.txt").write_text(os.getcwd())
 (out / "argv.txt").write_text("\\n".join(sys.argv[1:]))
