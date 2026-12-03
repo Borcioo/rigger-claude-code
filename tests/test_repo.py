@@ -803,7 +803,7 @@ class ClaudeMdTests(unittest.TestCase):
                 self.assertIn("def %s(" % helper, path.read_text(encoding="utf-8"))
 
     def test_sweep_commands_choose_a_denylist_mode(self):
-        commands = re.findall(r"`[^`\n]*scripts/sweep\.py[^`\n]*`", self.text)
+        commands = re.findall(r"`(?!scripts/sweep\.py`)[^`\n]*scripts/sweep\.py[^`\n]*`", self.text)
         self.assertTrue(commands, "no sweep command found")
         for command in commands:
             with self.subTest(command=command):

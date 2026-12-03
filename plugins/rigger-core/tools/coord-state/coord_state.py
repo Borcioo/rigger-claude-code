@@ -5,6 +5,10 @@ CLAUDE_CODE_SESSION_ID). Only this script writes the file.
   coord_state.py init                                   create an empty file (refused when it exists)
   coord_state.py add <part> [--waits-on a,b]            new part in `planned`
   coord_state.py move <part> <state> [--head <sha>] [--branch <b>] [--session <id>] [--evidence <text>]
+                 [--replan <plan path>]                 a part gets one fix round (a move into `started` from `built` or
+                                                        `reviewed`, or from `blocked` entered from one of them); another
+                                                        needs --replan naming an existing file, which is recorded in the
+                                                        history and restarts the count
   coord_state.py show                                   Markdown table: part, state, session, branch, head, updated; then `# <state> <n>`, then `ok show`
   coord_state.py check <part> <state>                   ok only when the part is in that state
   coord_state.py host                                   `ok host <desktop|cli|orca|none> <permission mode|unknown>`; needs no state file
@@ -38,6 +42,8 @@ TRANSITIONS = {
     "reviewed": {"merged": ("head", "evidence"), "started": ("evidence",), "blocked": ("evidence",)},
     "blocked": {"started": ("evidence",), "dropped": ("evidence",)},
 }
+# A move into `started` from one of these is a fix round (see fix_round for `blocked`).
+FIX_FROM = ("built", "reviewed")
 PART_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 SHA = re.compile(r"[0-9a-f]{7,40}")
@@ -47,7 +53,7 @@ CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 LEFT_DOUBLE, RIGHT_DOUBLE, LOW_DOUBLE = chr(0x201C), chr(0x201D), chr(0x201E)
 QUOTED = re.compile('"[^"]+"|%s[^%s]+%s|%s[^%s]+%s' % (LEFT_DOUBLE, RIGHT_DOUBLE, RIGHT_DOUBLE,
                                                      LOW_DOUBLE, RIGHT_DOUBLE, RIGHT_DOUBLE))
-COMMANDS = {"init": (0, ()), "add": (1, ("waits-on",)), "move": (2, ("head", "branch", "session", "evidence")),
+COMMANDS = {"init": (0, ()), "add": (1, ("waits-on",)), "move": (2, ("head", "branch", "session", "evidence", "replan")),
             "show": (0, ()), "check": (2, ()), "host": (0, ()), "wait": (1, ())}
 VERSION = 1
 POLL, CAP, AGENTS_TIMEOUT, FAILED_POLLS, MODE_TAIL = 15, 1800, 30, 3, 4 << 20
@@ -236,6 +242,14 @@ def save(path, data):
         raise Refused("write failed")
 
 
+def fix_round(src, before):
+    """Whether a move into `started` from `src`, after the history `before`, is a fix round: from `built` or
+    `reviewed`, or from `blocked` when the move into `blocked` came from one of them."""
+    if src == "blocked":
+        return bool(before) and before[-1].get("from") in FIX_FROM
+    return src in FIX_FROM
+
+
 def apply_move(data, part, to, args, now):
     check_name(part)
     parts = data["parts"]
@@ -249,12 +263,27 @@ def apply_move(data, part, to, args, now):
         raise Refused("not allowed: %s -> %s" % (src, to))
     if args.get("head") is not None and not SHA.fullmatch(args["head"]):
         raise Refused("bad --head")
-    for option in ("branch", "session"):
+    for option in ("branch", "session", "replan"):
         if args.get(option) is not None and (not args[option] or CONTROL.search(args[option])):
             raise Refused("bad --" + option)
     for name in needs:
         if not any(args.get(option) for option in name.split("|")):
             raise Refused("missing --" + name.replace("|", " or --"))
+    replan = args.get("replan")
+    if replan is not None and to != "started":
+        raise Refused("--replan goes only with started")
+    if replan is not None and not os.path.isfile(replan):
+        raise Refused("--replan %s is not a file" % replan)
+    history = parts[part]["history"]
+    if to == "started" and replan is None and fix_round(src, history):
+        rounds = 0
+        for index, move in enumerate(history):  # fix rounds since the last re-plan
+            if isinstance(move.get("replan"), str) and move["replan"]:
+                rounds = 0
+            elif move.get("to") == "started" and fix_round(move.get("from"), history[:index]):
+                rounds += 1
+        if rounds:
+            raise Refused("%s had its fix round; a second needs --replan <plan path>" % part)
     if to == "started":  # every way into `started`, so a blocked part cannot skip what it waits on
         for other in parts[part]["waits_on"]:
             state = parts[other]["state"] if isinstance(parts.get(other), dict) else "missing"
@@ -269,6 +298,8 @@ def apply_move(data, part, to, args, now):
         if args.get(name):
             entry[name] = args[name]
     entry["history"].append({"from": src, "to": to, "at": now, "evidence": args.get("evidence")})
+    if replan is not None:
+        entry["history"][-1]["replan"] = replan
     return result
 
 
