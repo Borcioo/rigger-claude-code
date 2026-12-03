@@ -94,18 +94,23 @@ PATH it prints `SKIP wsl: wsl not on PATH`. Skipped legs are counted on the pass
 | `--changed-modules [--base REV]` | the gate of a module-only change: the changed modules' tests (and their readers) in place of the suite, here and under WSL, from one changed-file list the host writes; not with `--release` |
 | `--verify <status.txt>` | runs nothing; checks that the status file's pass line is about the current tree, names the mode (`full` or `changed-modules: <modules>`), and refuses a changed-modules result once the change holds a shared path or its recorded merge base is not the merge base of `--into <branch>` (default `main`) and HEAD |
 | `--snapshot <ref>` | gates that commit in a detached worktree at `.claude/worktrees/gate-<short sha>` of the main checkout (git-ignored, not there yet; else refused), with the commit's own `gate.py` and the other flags, so an edit in any checkout cannot change the tree mid-run; prints the commit and tree first, removes the worktree afterwards (on a failure too); not with `--verify` |
-
-| `--force` | runs the gate even when `status.txt` already holds a pass on this tree and request; not with `--verify`; `--snapshot` forwards it only to a commit whose `gate.py` knows it |
+| `--force` | runs the gate even when `status.txt` already holds a pass on this tree and request; not with `--verify`; `--snapshot` forwards it only to a commit whose `gate.py` defines the option |
 
 The last line is `# gate passed, <seconds> s[, skipped N], tree <id>` or `# gate failed: <legs>`.
 A line `request <key>` follows the notes: a sha256 of the legs, the notes, the denylist's bytes, the
 Python version, the platform and where each tool a test needs is (`run_tests.SKIP_TOOLS`). When
 `status.txt` is under 24 hours old, ends with a pass on the current tree and holds that same request,
 the gate runs nothing, leaves the file as it is, prints
-`# gate already passed on tree <id> <age> ago (skipped N): <pass line> (rerun with --force)` and
-exits 0. Every run, and every refusal (`same-tree`), appends one line to
-`<git common dir>/rigger-gate/gate-history.tsv`, shared by every worktree of the repository: time,
-root, tree, request, outcome, `forced` or `-`, seconds. A history that cannot be written prints
+`# gate already passed on tree <id> <N> s ago (skipped N): <pass line> (rerun with --force)` and
+exits 0. The key does not see what lies behind an unchanged path: the WSL distribution's contents, a
+tool upgraded in place, or environment variables such as `RIGGER_*`, `CI` and `GITHUB_ACTIONS`; after
+changing one of those, run with `--force`.
+
+Every gate that runs its legs, and every refusal (`same-tree`), appends one line to
+`<git common dir>/rigger-gate/gate-history.tsv` (without git: `gate-history.tsv` in the temp
+`harness-tests` folder), shared by every worktree of the repository: time, root, tree, request,
+outcome, `forced` or `-`, seconds. A gate that fails before its first leg (a changed list git cannot
+give, an unreadable denylist) appends nothing. A history that cannot be written prints
 `# history not written: <reason>` and changes nothing else.
 
 ## The sweep

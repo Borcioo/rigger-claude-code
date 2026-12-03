@@ -795,7 +795,10 @@ class SameTreeTests(TreeRepoCase):
         """(exit code, stdout, the number of stages run)."""
         before = self.stage_calls
         with contextlib.redirect_stdout(io.StringIO()) as printed:
-            code = gate.main([*argv, "--out", str(self.out)], root=self.repo)
+            try:
+                code = gate.main([*argv, "--out", str(self.out)], root=self.repo)
+            except Exception as error:   # a gate that crashes neither runs nor refuses
+                self.fail("the gate raised %r" % error)
         return code, printed.getvalue(), self.stage_calls - before
 
     def status(self):
@@ -949,6 +952,26 @@ class SameTreeTests(TreeRepoCase):
         self.rewrite_status(lambda lines: [line for line in lines for _ in range(2 if line.startswith("request ") else 1)])
         self.assert_reruns()
 
+    def test_an_empty_status_reruns(self):
+        # A gate killed before its first line leaves an empty status.
+        self.out.mkdir()
+        (self.out / gate.STATUS).write_bytes(b"")
+        self.assert_reruns()
+
+    def test_an_undecodable_status_reruns(self):
+        self.passed()
+        (self.out / gate.STATUS).write_bytes(self.status() + b"\xff\xfe\n")
+        self.assert_reruns()
+
+    def test_a_refusal_leaves_the_status_time_alone(self):
+        # The age check reads this time: a refusal that touched it would extend the pass's life.
+        self.passed()
+        path = self.out / gate.STATUS
+        earlier = time.time_ns() - 3600 * 10 ** 9
+        os.utime(path, ns=(earlier, earlier))
+        self.assert_refused()
+        self.assertEqual(os.stat(path).st_mtime_ns, earlier)
+
     def test_a_failed_last_run_reruns(self):
         self.failing = True
         code, printed, _ = self.gate()
@@ -1041,6 +1064,21 @@ class SameTreeTests(TreeRepoCase):
         fields = writes[0].decode("utf-8").split("\t")
         self.assertEqual(fields[1:], [str(self.repo), "t" * 40, "r" * 64, "pass", "forced", "2.5\n"])
         self.assertRegex(fields[0], r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}(:[0-9]{2}){2}Z$")
+
+    def test_a_history_that_cannot_take_the_line_is_reported_not_raised(self):
+        real = os.write
+        cases = {
+            "short write": (self.repo, lambda descriptor, data: real(descriptor, data[:3])),
+            "unencodable root": (Path("repo-" + "\udcff"), real),
+        }
+        for name, (root, write) in cases.items():
+            with self.subTest(name):
+                with mock.patch.object(gate.os, "write", write):
+                    try:
+                        note = gate.append_history(self.history, root, "t" * 40, "r" * 64, "pass", False, 1.0)
+                    except Exception as error:
+                        self.fail("append_history raised %r" % error)
+                self.assertRegex(note or "", r"^# history not written: \S")
 
     def test_an_unwritable_history_prints_one_line_and_the_gate_still_runs(self):
         self.history.mkdir(parents=True)
@@ -1485,8 +1523,10 @@ class HostListTests(TreeRepoCase):
 
 # The snapshot's own scripts/gate.py in SnapshotTests: it records where it ran and what it read, waits for
 # the test to edit the source worktree, reads again and exits with the code the commit holds.
+# Like every gate.py before --force, the stub holds the text `--force` without the option.
 SNAPSHOT_STUB = """import os, pathlib, sys, time
-out = pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
+# a gate of this age removes its snapshot with `git worktree remove --force`
+out =pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
 (out / "first.txt").write_text(pathlib.Path("a.txt").read_text())
 (out / "cwd.txt").write_text(os.getcwd())
 (out / "argv.txt").write_text("\\n".join(sys.argv[1:]))
@@ -1691,7 +1731,7 @@ class SnapshotTests(TreeRepoCase):
         return code, printed.getvalue(), seen.get("argv")
 
     def test_snapshot_forwards_force_to_a_gate_that_knows_it(self):
-        self.write("scripts/gate.py", SNAPSHOT_STUB + "# accepts --force\n")
+        self.write("scripts/gate.py", SNAPSHOT_STUB + "# parser.add_argument(\"--force\", action=\"store_true\")\n")
         git(self.repo, "commit", "-q", "-am", "gate knows force")
         code, printed, argv = self.snapshot_argv("--force")
         self.assertEqual(code, 0, printed)

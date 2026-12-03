@@ -31,7 +31,8 @@ The status line after TREE is the mode: `mode: full`, or for --changed-modules
 tools of run_tests.SKIP_TOOLS). When <out>/status.txt is under PASS_MAX_AGE old, ends with a pass line
 on the current tree and holds exactly that request line, no leg runs and the file stays as it is:
 stdout gets `# gate already passed on tree <id> <age> ago (skipped N): <pass line> (rerun with --force)`
-and `# history <path>`, and the exit is 0. Every run and every such refusal appends one line to
+and `# history <path>`, and the exit is 0. Every gate that runs its legs (not one that fails early) and
+every such refusal appends one line to
 <git common dir>/rigger-gate/gate-history.tsv (a temp path without git), tab-separated: UTC time, root,
 tree, request, `pass`, `fail` or `same-tree`, `forced` or `-`, seconds. A history that
 cannot be written prints `# history not written: <reason>` and changes nothing else.
@@ -410,16 +411,18 @@ def append_history(path, root, tree, request, outcome, forced, seconds):
     """Append one line to the gate history; None, or `# history not written: <reason>`. Never raises."""
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     fields = [stamp, str(root), tree, request, outcome, "forced" if forced else "-", "%.1f" % seconds]
-    line = ("\t".join(field.replace("\t", " ").replace("\n", " ") for field in fields) + "\n").encode("utf-8")
     try:
+        line = ("\t".join(field.replace("\t", " ").replace("\n", " ") for field in fields) + "\n").encode("utf-8")
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         descriptor = open_append(path)
         try:
-            os.write(descriptor, line)
+            written = os.write(descriptor, line)
         finally:
             os.close(descriptor)
-    except OSError as error:
+    except (OSError, ValueError) as error:   # ValueError: a path that cannot be encoded (a lone surrogate)
         return "# history not written: %s" % error
+    if written != len(line):
+        return "# history not written: %d of %d bytes written" % (written, len(line))
     return None
 
 
@@ -692,6 +695,10 @@ def no_git_env():
     return {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
 
 
+# A gate.py that defines the option, not one that merely holds the text (`git worktree remove --force` predates it).
+FORCE_OPTION_RE = re.compile(r"""add_argument\(\s*["']--force["']""")
+
+
 def snapshot_argv(args, out, knows_force=True):
     """The options of this run for the snapshot's own gate.py; paths absolute, since it runs in another folder.
 
@@ -803,7 +810,8 @@ def snapshot_gate(ref, args, root, out):
         if not (snapshot / "scripts" / "gate.py").is_file():
             return snapshot_refused(out, "snapshot: %s has no scripts/gate.py" % sha)
         print("# snapshot %s tree %s at %s" % (sha, tree, snapshot), flush=True)
-        knows_force = "--force" in (snapshot / "scripts" / "gate.py").read_text(encoding="utf-8", errors="replace")
+        knows_force = bool(FORCE_OPTION_RE.search((snapshot / "scripts" / "gate.py").read_text(encoding="utf-8",
+                                                                                             errors="replace")))
         if args.force and not knows_force:
             print("# snapshot: %s predates --force; not forwarded" % sha, flush=True)
         return run_snapshot_child(snapshot, snapshot_argv(args, out, knows_force))
