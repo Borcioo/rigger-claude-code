@@ -41,10 +41,13 @@ and 4 only.
     `status.txt` its first line names.
   - This repository's gate has no `--rigger` option.
   - Between fixes: `python -I scripts/run_tests.py --fix-round`, never as the gate.
+  - A single test file runs as `python -I <file> [-k <name>]`. `python -I -m unittest <path>` fails
+    with `No module named 'tests'` here. `test_token_audit.py` is not a unittest file: it ignores
+    `-k` and prints `# all N checks passed`.
   - Before a merge: `python -I scripts/gate.py --verify <status.txt>`.
 - **Rule edits.** A change to a rules file or a skill runs
-  `python -I -m unittest plugins/rigger-rules/tests/test_plugin_rules.py` and
-  `python -I -m unittest plugins/rigger-core/tools/drift-lint/tests/test_drift_lint.py` in the same
+  `python -I plugins/rigger-rules/tests/test_plugin_rules.py` and
+  `python -I plugins/rigger-core/tools/drift-lint/tests/test_drift_lint.py` in the same
   round as the edit, and again before the merge. A stale row in
   `plugins/rigger-core/tools/drift-lint/tests/repo-baseline.txt` is a finding.
 - **Rule size.** Rule text replaces rule text wherever it can, because every printed line is read
@@ -65,8 +68,8 @@ and 4 only.
 ## Review Focus
 
 - A `denylist: none` pass must never satisfy a run with `--denylist`. The same holds for a
-  changed-modules pass against a full run, and a run with a skipped Linux leg against one where WSL
-  is present. Each must rerun.
+  changed-modules pass against a full run, a changed-modules pass on one `--base` against another,
+  and a run with a skipped Linux leg against one where WSL is present. Each must rerun.
 - A status file written by the current `gate.py` (no `request` line) must rerun, never refuse.
 - The refusal must leave `status.txt` byte-identical. A refusal that rewrites it destroys the
   evidence `--verify` reads.
@@ -116,7 +119,9 @@ Independent. Writes no repository file.
 - [ ] **Step 5: Decide C1-C3** against the thresholds in the spec (W4 table), unchanged. A
   threshold may not move after the numbers are read. For C1, also report the median break-even turn
   count, `40 × new context / Δcontext`, and list it against the 200k floor, the 450k hard cap, the
-  950k coordinator cap and the 200k reminder.
+  950k coordinator cap and the 200k reminder. Count the cache write on the first turn after an
+  idle gap longer than the cache lifetime, and state C1(c) for the warm case and the expired case
+  apart.
 - [ ] **Step 6: Report.** Give the path of `context-turns.md`, the decision lines, and the controls
   with their expected and actual values.
 
@@ -136,21 +141,23 @@ Independent of every other task. This is the pilot.
 
 **Interfaces:**
 - Produces:
-  - `request_key(stages: list[list[Leg]], denylist: Optional[str]) -> str`: a 64-hex sha256 over
-    every leg's `(name, command, skip)` in order, plus the sha256 of the denylist file's bytes
-    (`"none"` without one). A denylist that cannot be read raises `ValueError`, and `main` turns it
+  - `request_key(stages: list[list[Leg]], notes: list[str], denylist: Optional[str]) -> str`: a
+    64-hex sha256 over every leg's `(name, command, skip)` in order, every note line (the `mode:`
+    line carries the changed-modules base, merge base and modules; that leg's command names only the
+    list file), and the sha256 of the denylist file's bytes (`"none"` without one). A denylist that cannot be read raises `ValueError`, and `main` turns it
     into `fail_early`.
   - `earlier_pass(status_path: Path, tree: str, request: str) -> Optional[str]`: the last line of the
     file when that line is a pass line ending `tree <tree>` and the file holds exactly one line
     `request <request>`. Otherwise `None`: a missing or unreadable file, no request line, two request
     lines, a fail line or another tree.
   - `HISTORY = "gate-history.tsv"`, at `run_tests.log_path(root).parent.parent / HISTORY`.
-  - `append_history(root: Path, tree: str, request: str, outcome: str, seconds: float, path: Optional[Path] = None) -> Optional[str]`:
-    appends `<ISO UTC time>\t<root>\t<tree>\t<request>\t<outcome>\t<seconds>\n`, opened in append
-    mode with UTF-8 and LF. It returns `None`, or the line `# history not written: <reason>`.
-    `outcome` is one of `pass`, `fail`, `same-tree` or `forced`.
+  - `append_history(root: Path, tree: str, request: str, outcome: str, forced: bool, seconds: float, path: Optional[Path] = None) -> Optional[str]`:
+    appends `<ISO UTC time>\t<root>\t<tree>\t<request>\t<outcome>\t<forced|->\t<seconds>\n`, opened
+    in append mode with UTF-8 and LF. It returns `None`, or the line `# history not written: <reason>`.
+    `outcome` is one of `pass`, `fail` or `same-tree`.
   - `run_gate(stages, root, out, notes=(), request=None, force=False)`: writes `request <key>` as the
-    line right after `TREE`, before the notes, and appends the history line at the end.
+    line after the notes, so `TREE` stays line 1 and the notes line 2 on (the docstring's format and
+    `test_notes_follow_the_tree_line` hold). It appends the history line at the end.
   - `--force`: always run. With `--verify` it is a parser error (`--force needs a gate run`).
     `--snapshot` forwards it.
   - The refusal: `main` prints `# status <path>`, then
@@ -164,8 +171,11 @@ Independent of every other task. This is the pilot.
   unpatched mutant runs the whole suite recursively.
   - `test_a_pass_on_the_same_tree_and_request_is_not_rerun`: `run_stage` is not called, the exit is
     0, stdout holds `gate already passed on tree <id>`, the `status.txt` bytes are equal before and
-    after, and the history's last line ends `\tsame-tree\t0.0`.
-  - `test_force_reruns_the_same_tree`: `run_stage` is called; the history outcome is `forced`.
+    after, and the history's last line ends `\tsame-tree\t-\t0.0`.
+  - `test_force_reruns_the_same_tree`: `run_stage` is called; the history line holds `pass` and
+    `forced`.
+  - `test_a_changed_modules_pass_on_another_base_reruns`: the same tree and legs, but another `mode:`
+    line; it reruns.
   - `test_another_tree_reruns`: add an untracked file, then `run_stage` is called.
   - `test_a_denylist_none_pass_does_not_cover_a_denylist_run`: the first run has no `--denylist`,
     the second has one; it reruns.
@@ -181,11 +191,11 @@ Independent of every other task. This is the pilot.
     directory.
   - `test_force_with_verify_is_refused`.
   - `test_snapshot_forwards_force`: the existing forwarded-option test must list it.
-  - In `GateTreeTests`: `test_the_request_line_follows_the_tree_line` (line 2 matches
-    `^request [0-9a-f]{64}$`).
-  - In `PublicGateTests`: `test_every_run_appends_one_history_line`, a pass and a fail, 6
+  - In `GateTreeTests`: `test_the_request_line_follows_the_notes` (the line after the last note
+    matches `^request [0-9a-f]{64}$`; `test_notes_follow_the_tree_line` still passes unchanged).
+  - In `PublicGateTests`: `test_every_run_appends_one_history_line`, a pass and a fail, 7
     tab-separated columns each.
-- [ ] **Step 2: Run** `python -I -m unittest tests/test_gate.py -k SameTree -k request_line -k history -v`.
+- [ ] **Step 2: Run** `python -I tests/test_gate.py -k SameTree -k request_line -k history -v`.
   Expected: FAIL on the new assertions (not on an import error). Paste the `FAILED (failures=…)`
   line.
 - [ ] **Step 3: Implement** the interfaces above in `scripts/gate.py`. Update the docstring's option
@@ -197,8 +207,9 @@ Independent of every other task. This is the pilot.
   3. Accept a fail line.
   4. Drop the denylist hash from `request_key`.
   5. Drop `skip` from `request_key`.
-  6. Open `status.txt` before the refusal check.
-- [ ] **Step 5: Run** `python -I -m unittest tests/test_gate.py -v`. Expected: all pass, the count
+  6. Drop the notes from `request_key`.
+  7. Open `status.txt` before the refusal check.
+- [ ] **Step 5: Run** `python -I tests/test_gate.py -v`. Expected: all pass, the count
   printed.
 - [ ] **Step 6: Gate.** Run `python -I scripts/gate.py --denylist <file>` in the background, then
   run it a second time on the unchanged tree. The second run must print the refusal line within
@@ -215,13 +226,15 @@ and `coordinate.md`.
 **Files:**
 - Modify:
   - `plugins/rigger-core/skills/orchestrating-subagents/SKILL.md`: lines 14-16 (header sentence),
-    165-174 (Critical confirmation, re-review scope, second round, disputed)
+    163-174 (Pre-existing, Critical confirmation, re-review scope, second round, disputed)
   - `plugins/rigger-core/commands/coordinate.md`: lines 109-111 (the Risk-full `move reviewed`
     sentence)
   - `plugins/rigger-rules/rules/tests.md`: lines 14-20 (one sentence naming the risk floor)
   - `CLAUDE.md`: a new `## Risk floor` section
 - Test:
-  - `plugins/rigger-core/tests/test_core_wiring.py`: lines 238 and 260-270
+  - `plugins/rigger-core/tests/test_core_wiring.py`: lines 238 and 260-270, plus the `tests.md`
+    risk-floor assertion. It reads `plugins/rigger-rules/rules/tests.md` from the repository root,
+    so this task leaves `test_plugin_rules.py` to Task 5.
   - `plugins/rigger-core/tools/coord-state/tests/test_coordinate_wiring.py`: lines 291-294
   - `plugins/rigger-core/tools/drift-lint/tests/repo-baseline.txt`, if a row goes stale
 
@@ -246,7 +259,7 @@ and `coordinate.md`.
   rename the test to `..._a_risk_floor_part_...` and assert
   `"For a part that touches a check on the risk floor, `move <part> reviewed` comes after the second round"`.
 
-  Add a `test_plugin_rules.py` assertion that `tests.md` holds the risk-floor sentence above.
+  In `test_core_wiring.py`, also assert that `tests.md` holds the risk-floor sentence above.
 - [ ] **Step 2: Run** the three test files with `-v`. Expected: FAIL on exactly the new assertions.
 - [ ] **Step 3: Edit the rule text** to the spec's W1 items 1-6, replacing sentences rather than
   adding new ones.
@@ -254,12 +267,12 @@ and `coordinate.md`.
   - `plugins/rigger-shellwise/`
   - `plugins/rigger-core/tools/side-session-guard/` (the side-session and turn guards)
   - `scripts/sweep.py` and its denylist control
-  - `scripts/gate.py` (`tree_id`, `verify`, `earlier_pass`)
+  - `scripts/gate.py`, the whole file, which also covers Task 2's refusal without waiting for it
 
   Check each path with `git ls-files` and paste the counts.
 - [ ] **Step 5: Run** the three wiring files, `test_plugin_rules` and `test_drift_lint`. Expected: all
   pass. Report the net rule-line change.
-- [ ] **Step 6: Commit.** `git add plugins/rigger-core/skills/orchestrating-subagents/SKILL.md plugins/rigger-core/commands/coordinate.md plugins/rigger-rules/rules/tests.md CLAUDE.md plugins/rigger-core/tests/test_core_wiring.py plugins/rigger-core/tools/coord-state/tests/test_coordinate_wiring.py plugins/rigger-rules/tests/test_plugin_rules.py && git commit -m "feat(core): scope later review rounds to the risk floor"`
+- [ ] **Step 6: Commit.** `git add plugins/rigger-core/skills/orchestrating-subagents/SKILL.md plugins/rigger-core/commands/coordinate.md plugins/rigger-rules/rules/tests.md CLAUDE.md plugins/rigger-core/tests/test_core_wiring.py plugins/rigger-core/tools/coord-state/tests/test_coordinate_wiring.py && git commit -m "feat(core): scope later review rounds to the risk floor"`
 
 Estimate: 2 agent hours; 0 code lines, ~40 test lines, ~25 rule lines.
 
@@ -274,7 +287,10 @@ and `git rev-parse HEAD^{tree}`.
     84-87) and step 4 (lines 95-103)
   - `plugins/rigger-core/skills/orchestrating-subagents/SKILL.md`: lines 122-125 (Job line) and
     183-184 (merge-point gate)
-  - `plugins/rigger-core/templates/implementer-brief.md`: line 9, a `Job:` line before **Task:**
+  - `plugins/rigger-core/templates/implementer-brief.md`: line 9. The first line of the brief
+    becomes the bare `Job: <plan>.t<N>.<stage>`, with nothing else on it and no bold:
+    `token_audit.py` fullmatches line 1 against `Job: (\S+)`. `token_audit.py job` reads subagent
+    transcripts only; side-session briefs carry the same line for the measurement scripts.
 - Test:
   - `plugins/rigger-core/tools/coord-state/tests/test_coordinate_wiring.py`, `test_one_owner_of_the_full_gate`
     (256-262)
@@ -296,13 +312,13 @@ and `git rev-parse HEAD^{tree}`.
   - In `test_core_wiring.py`:
     - assert `"Every brief's first line is `Job: <plan>.<task>.<stage>`"`
     - assert the stage list `build`, `review`, `fix`, `rereview`, `second`
-    - assert the template's first brief line starts with `**Job:**`
+    - assert the template's first line after `## Brief` is exactly `Job: <plan>.t<N>.<stage>`
 - [ ] **Step 2: Run** both files `-v`. Expected: FAIL on exactly the new assertions.
 - [ ] **Step 3: Edit the text** to the spec's W2 coordinator change and W6 item 1. Replace "you run
   the full gate only once per merge point" and the optional Job paragraph rather than adding beside
   them.
 - [ ] **Step 4: Run** both files, `test_plugin_rules`, `test_drift_lint` and
-  `python -I -m unittest plugins/rigger-core/tools/token-audit/tests/test_token_audit.py -k job`.
+  `python -I plugins/rigger-core/tools/token-audit/tests/test_token_audit.py` (the whole file).
   The last proves that a dotted id such as `plan.t3.review` is read; add that row to the existing
   `agent-yes-*` table if missing, and show it red first by changing the expected id. Expected: all
   pass.
@@ -330,7 +346,7 @@ Independent of Tasks 1-4.
   - `"expected values of low-risk tests are written in the plan"`
 
   Assert that `"stops and reports before going on"` is still present.
-- [ ] **Step 2: Run** `python -I -m unittest plugins/rigger-rules/tests/test_plugin_rules.py -k Plans -v`.
+- [ ] **Step 2: Run** `python -I plugins/rigger-rules/tests/test_plugin_rules.py -k Plans -v`.
   Expected: FAIL on exactly those assertions.
 - [ ] **Step 3: Edit `plans.md`** to the spec's W3 and W5 changes.
 - [ ] **Step 4: Run** `test_plugin_rules` and `test_drift_lint` in full. Expected: pass. Report the

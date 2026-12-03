@@ -160,9 +160,12 @@ on the floor, so they would keep a second reviewer.
   - It checks before it opens `status.txt` for writing. The earlier file stays as it was.
   - `--force` always runs.
 - **What a match means.** A same tree id alone is not enough: the earlier run must have covered this
-  request. Each run writes a `request <sha256>` line after `TREE`. The hash covers:
-  - every leg's name, command and skip reason, which captures the mode, `--release`, the denylist
-    path, the distro, a skipped Linux leg and `--no-claude`
+  request. Each run writes a `request <sha256>` line after `TREE` and the notes. The hash covers:
+  - every leg's name, command and skip reason, which captures `--release`, the denylist path, the
+    distro, a skipped Linux leg and `--no-claude`
+  - every note line. The `mode:` line carries the changed-modules base, merge base and modules, and
+    the changed-modules leg's command names only the list file. Without the notes, a pass on one
+    `--base` would cover another.
   - the denylist file's content hash
 - **When it runs anyway.** A status file without a request line, a different hash or a failed last
   run all mean the gate runs. Any doubt means run.
@@ -170,8 +173,8 @@ on the floor, so they would keep a second reviewer.
   - A changed-modules pass never satisfies a full run.
 - **History.** Every run, a refused one included, appends one line to an append-only history file
   beside the per-checkout gate folders: `<temp>/harness-tests/gate-history.tsv`. Its columns are
-  ISO time, checkout root, tree, request hash, outcome (`pass`, `fail`, `same-tree` or `forced`)
-  and seconds. This is W6's "the gate always logs TREE". The status file already holds the tree id,
+  ISO time, checkout root, tree, request hash, outcome (`pass`, `fail` or `same-tree`), `forced` or
+  `-`, and seconds. This is W6's "the gate always logs TREE". The status file already holds the tree id,
   but it is overwritten per run, which is why only 26 survived.
 - **Scope.** The default `--out` is per checkout, so the refusal catches same-checkout reruns, the
   measured 117 min. A `--snapshot` run writes into the main checkout's gate folder and is deduped
@@ -269,7 +272,7 @@ met ships (plan Task 6). The report says which shipped and which did not.
 
 | Candidate | Ships when | Rule shape if shipped |
 |---|---|---|
-| C1. Replace a long-lived standby or review session by a fresh one | (a) Turns at a context of 200k or more hold at least 15% of all cache read. (b) In review or standby sessions with 2 or more parts, the median context at the start of part k≥2 is at least 100k above part 1's start. (c) The break-even holds for the median case: remaining turns × Δcontext × 0.20 > new context × 8, that is remaining turns > 40 × new context / Δcontext. | After N parts, or when a part would start above T tokens, the coordinator closes the session and gives the next part to a fresh standby. N and T come from the measured median, below the 450k hard cap. |
+| C1. Replace a long-lived standby or review session by a fresh one | (a) Turns at a context of 200k or more hold at least 15% of all cache read. (b) In review or standby sessions with 2 or more parts, the median context at the start of part k≥2 is at least 100k above part 1's start. (c) The break-even holds for the median case. With the old session's cache warm: remaining turns × Δcontext × 0.20 > new context × 8, that is remaining turns > 40 × new context / Δcontext. With its cache expired (idle past the cache lifetime), its next turn rewrites its whole context anyway, so a fresh session is cheaper whenever its context is smaller. The measurement counts both cases. | After N parts, or when a part would start above T tokens, the coordinator closes the session and gives the next part to a fresh standby. N and T come from the measured median, below the 450k hard cap. |
 | C2. Coordinators keep their own turns few | Coordinator sessions hold at least 15% of cache read (already 20% [derived]). Turns that only read or check (file reads over 200 lines, git evidence checks, report reads) are at least 30% of coordinator turns. | Step 4's evidence check (head sha, clean status, gate pass line, tree id) runs in a `sonnet` subagent that returns those four facts. The coordinator reads only report heads, which exists already. |
 | C3. Briefs point to files instead of pasting | Median brief ≥ 8k tokens, brief share of the subagent's mean context ≥ 10%, and pasted reports or findings ≥ 50% of the brief | A brief names report and findings files by path. Pitfalls and lessons stay pasted, because an agent that skips reading them repeats them. |
 
@@ -338,7 +341,13 @@ not carry today:
    `{from, to, at, evidence}` to each part's `history`, and `state.py clean` keeps `parts.json` 14
    days plus 60 archived. No code change. The merge-point evidence now carries the tree id (W2).
 
+`token_audit.py job` reads subagent transcripts only. Side-session briefs carry the same line,
+and the transcript measurement scripts read it there.
+
 **Risk.** None to correctness. A wrong Job label only misfiles a measurement.
+
+**Non-negotiable.** A measurement fails on 0 files read and has a known-answer control. A threshold
+is fixed before its numbers are read.
 
 ## Dropped (from the research)
 
@@ -371,5 +380,9 @@ estimate fix.
 
 1. The re-measurement needs a comparable window: a plan of 10 or more parts run under the new rules.
    Until one runs, the comparison waits.
-2. The risk floor's upkeep: who adds a pattern when a new guard lands? The plan makes the reviewer
+2. Batch merges where parts land by pull request with a squash merge: is the candidate branch one
+   PR that holds the batch, or do the parts' PRs merge in order after the candidate's gate passes
+   on their combined tree? Task 4 must pick one. The second keeps one PR per part, but only the
+   last merge's tree equals the gated one.
+3. The risk floor's upkeep: who adds a pattern when a new guard lands? The plan makes the reviewer
    check the diff against the floor, but nothing fails on a stale list.
