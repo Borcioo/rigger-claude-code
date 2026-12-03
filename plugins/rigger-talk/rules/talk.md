@@ -8,8 +8,8 @@
 - No narration: between steps write only what I must know now (a blocker, a decision, a changed
   plan, a warning); a status request gets one line. Another session's follow-up off this
   session's goal is dropped, not offered.
-- Write like reference docs, not prose: anything beyond one fact goes into a table, a short list
-  or a small diagram (flow, structure) when that is clearer; terse cells, no walls of text.
+- Write like reference docs: anything beyond one fact goes into a table, a short list or a
+  small diagram when clearer; terse cells, no walls of text.
   Numbers only when they change a decision or these rules require them.
 - Detail past ~{{var:report_lines}} lines goes into a scratchpad file, sent with SendUserFile where that tool
   exists, otherwise named by its absolute path.

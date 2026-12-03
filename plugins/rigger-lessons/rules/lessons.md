@@ -11,7 +11,7 @@
      same class; a hit is a second occurrence (below). Find a skill's text under `plugins/cache/` in the config dir,
      or in its source repo when you have a clone.
   2. Main session: when step 1 found the class in the inbox, add this case's source_ref to that
-     entry (and its signal_type, if stronger) instead of a new entry; otherwise append it to the
+     entry (and its signal_type, if stronger); otherwise append it to the
      inbox at once, in English, with the Edit tool (date · scope · project · what happened ·
      proposed rule · signal_type · source_ref · target · why, optional review date; low bar),
      tell the user in one line and put it into every brief dispatched after it.
@@ -37,14 +37,13 @@
 - One curation run reviews one slice of the inbox, at most 15 entries, those past their review
   date first, then those with evidence; an entry it leaves in the inbox waits behind the others.
 - A `global` rule goes to `<config dir>/rigger/rules.d/lessons.md` (`$CLAUDE_CONFIG_DIR`, else
-  `~/.claude`), created if missing: the rigger-rules loader prints every file in that folder at
-  session start, so the rule applies from the next session (without rigger-rules installed nothing
-  prints that folder). Files in the plugin cache are never edited, and nothing needs updating.
+  `~/.claude`), created if missing: the rigger-rules loader, when installed, prints every file in
+  that folder at session start, so the rule applies from the next session. Files in the plugin cache are never edited, and nothing needs updating.
   Each rule is one short bullet under a heading for its topic. To suggest a rule for the Rigger
   plugins themselves, draft an issue body for `Borcioo/rigger-claude-code` into a local file and
   file it only after the user's OK.
 - Second occurrence = process failure: a written rule was not enough. Propose a process guard
-  (shared helper, a lint or test that fails on the pattern, template, review-checklist item, hook)
+  (shared helper, lint or test failing on the pattern, template, review-checklist item, hook)
   the way Scope of changes says (if rigger-rules is installed), and record it. A process guard must cost less than it prevents:
   measure it before claiming or proposing it (ms and spawned processes on a matching and a
   non-matching call; tokens; a detector's catch and false-positive rate over the real

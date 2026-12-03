@@ -22,9 +22,8 @@ COMPACT_GUARD = CORE / "tools" / "context-guard" / "compact_guard.py"
 SID = "1234d76d-5612-4458-8c62-41bf0710415f"
 DROPPED_PREFIXES = ("CLAUDE_", "HARNESS_")
 NOTICE = "rigger: Python 3.9+ not found; rigger-core hooks are off\n"
-FLOOR_SENTENCE = ("The risk floor is that class of checks, data migrations and schema changes, plus the path and "
-                  "symbol patterns under the project CLAUDE.md's `## Risk floor`; nobody lowers it, and a project "
-                  "without the section uses the class alone.")
+FLOOR_SENTENCE = ("The risk floor (nobody lowers it) is that class, data migrations, schema changes and the path "
+                  "and symbol patterns under the project CLAUDE.md's `## Risk floor`, if any.")
 UNSAFE = "---\nsafe_to_compact: false\nupdated: 2026-11-03T10:00:00+00:00\n---\n## Goal\nship it\n"
 
 

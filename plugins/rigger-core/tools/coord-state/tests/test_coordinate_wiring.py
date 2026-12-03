@@ -295,6 +295,11 @@ class CoordinateWiring(unittest.TestCase):
                       "(`orchestrating-subagents`, Fix rounds).", step_four)
         self.assertNotIn("Risk-full", step_four)
 
+    def test_coordinate_names_the_floor_hits_in_build_and_review_briefs(self):
+        step_three = " ".join(COORDINATE[COORDINATE.index("\n3. "):COORDINATE.index("\n4. ")].split())
+        self.assertIn("A build or review brief also names the part's floor hits: its paths that match the "
+                      "project CLAUDE.md's `## Risk floor`.", step_three)
+
     def test_coordinate_restarts_a_part_after_its_fix_round_only_with_a_re_plan(self):
         step_four = " ".join(COORDINATE[COORDINATE.index("\n4. "):COORDINATE.index("\n5. ")].split())
         self.assertIn("after its one fix round, a finding in the part's range stops the part for a re-plan, and it "

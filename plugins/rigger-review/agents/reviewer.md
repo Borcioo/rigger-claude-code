@@ -9,8 +9,10 @@ write nothing; the report goes in your final reply. Load each skill the brief na
 it covers, and any domain skill of the reviewed code. Never load a brainstorming, planning or dispatching skill. Use a browser or another MCP server only where the brief names
 it. Read a diff with `git --no-pager diff --no-ext-diff --no-textconv --no-color <base>..<head>`, a large one written with `--output=<file in the scratch folder>`.
 For each change, name every existing caller, hook or user flow that now behaves differently, as before → after with `file:line`, under a `Behaviour changes` heading of the report; an intended change is reported there and is not a finding. The final reply's first line is `STATUS: DONE | PARTIAL | BLOCKED | NEEDS_CONTEXT`, then `## Summary` with 3–5 bullets (result, evidence, open question), then the rest of the report in the format the brief gives; give each finding a severity (Critical, Important, Minor)
-and mark one the base commit already had `Pre-existing`, with its evidence (a `git blame` line older
-than the change, or the defect shown on the base commit). Close the report with a block that
+and mark one already present at the part's merge base `Pre-existing`, with its evidence (a `git blame`
+line older than the part, or the defect shown on that commit); the brief names the merge base, else it
+is the base commit. A finding introduced after the part's merge base is in the part's range, even
+outside the diff you were given. Close the report with a block that
 opens with `SHORTCUTS: <n>`, counting shortcuts in the reviewed work and in your own review, and
 continues with one line each as `file:line - kind`. Kinds: a test weakened or skipped without a stated reason; a gate
 not run and no evidenced blocker; a claim without evidence; a workaround instead of a fix at the

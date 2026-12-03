@@ -81,7 +81,8 @@ one full gate runs on the machine at a time.
    step lists but the model, fixed at its start); its `standby: ready` note needs no action. A
    session mid-turn receives your message only when that turn ends:
    everything it must know goes in the brief, and a rule found mid-wave is repeated in the next
-   brief and checked in each report. A side session saves its final report as a file in the
+   brief and checked in each report. A build or review brief also names the part's floor hits: its
+   paths that match the project CLAUDE.md's `## Risk floor`. A side session saves its final report as a file in the
    scratch folder its brief names, opening with the STATUS line and the Summary, and ends with five
    lines (head sha, its gate's exit line and counts, open questions, the file's path); read the
    file's head (up to the first `##` after Summary), the whole file only when a decision needs it,
