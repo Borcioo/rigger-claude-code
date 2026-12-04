@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-04-proportional-rigor-design.md`
 
+**Order:** Tasks 1, 2, 3, 7, 4, 5, 6, 8 (Task 4 names options Task 7 adds).
+
 **Estimate:** 26 agent hours, ~1,190 code lines (rules and skills text counted as code), ~1,660 test lines; per-task cap 4.5 h. Simpler version: Tasks 3, 4, 5 with the tool-free floor sentence (~9.5 h); what it drops is in the spec.
 
 ## Global Constraints
@@ -105,7 +107,7 @@
 - Test: `plugins/rigger-core/tools/coord-state/tests/test_coordinate_wiring.py`, `plugins/rigger-testing/tests/test_testing_wiring.py`, `plugins/rigger-review/tests/test_review_module.py`, `plugins/rigger-core/tools/doctor/tests/`
 
 **Interfaces:**
-- Consumes: Task 3's floor sentence; Task 2's CLI; Task 7's `init --into` and `--raise` (wording only; Task 7 lands the code).
+- Consumes: Task 3's floor sentence; Task 2's CLI; Task 7's `init --into` and `--raise` (Task 7 is merged first).
 - Produces: shortcut kind `floor lowered`; coordinate wording "runs the project's incremental gate; where it refuses or none exists, its affected tests, lint and types" (pinned by Task 7's wiring test).
 
 - [ ] **Step 1:** Write wiring asserts: `test_side_session_runs_incremental_gate_not_full`, `test_side_session_fallback_on_shared_path`, `test_evidence_check_reads_incremental_or_affected_output`, `test_briefs_paste_risk_floor_output` (path mode before build, diff mode before review), `test_reviewer_reports_floor_lowered`, `test_review_model_by_floor` (sonnet standard; strongest for any floor hit or raise and for the final review; a one-PR plan's PR review is the final review), `test_testing_skill_table_has_four_kinds`, `test_axe_once_per_ui_pull_request`, `test_doctor_reports_missing_risk_floor_section` (both doctor scripts).
@@ -124,8 +126,8 @@
 **Interfaces:**
 - Produces: `is_baseline_image(path: str) -> bool`; `snap_entries_changed(hunk_lines: list[str]) -> list[str]`; finding text `baseline changed: <path>`; updater regex list `BASELINE_UPDATERS`.
 
-- [ ] **Step 1:** Measure: implement `scripts/measure_baseline_rule.py` against a known-answer repo built in the test (`tests/test_measure_baseline_rule.py`: one changed image, one new image, one `.snap` with an added entry, one with a changed entry → would-deny 2), then run it over Rigger's history and every local repo with baselines found under the user's project folders; label each would-deny in scratch. Ship Steps 2-6 only if at most 1 in 20 would-denies lacks a real baseline change; otherwise stop and report the numbers.
-- [ ] **Step 2:** Write guard tests on real git repos: `test_changed_playwright_snapshot_is_a_finding`, `test_deleted_backstop_reference_is_a_finding`, `test_changed_snap_entry_is_a_finding`, `test_added_snap_entry_is_not_a_finding`, `test_new_snapshot_image_is_not_a_finding`, `test_updater_and_commit_in_one_call_cannot_tell`, `test_test_change_reason_lets_baseline_through`.
+- [ ] **Step 1:** Measure: implement `scripts/measure_baseline_rule.py` against a known-answer repo built in the test (`tests/test_measure_baseline_rule.py`: one changed image, one re-encoded image with identical pixels, one new image, one `.snap` with an added entry, one with a changed entry → would-deny 3, false 1), then run it over Rigger's history and every local repo with baselines found under the user's project folders; label each would-deny in scratch. Ship Steps 2-6 only if at most 1 in 20 would-denies is false (no visible difference); otherwise stop and report the numbers.
+- [ ] **Step 2:** Write guard tests on real git repos: `test_changed_playwright_snapshot_is_a_finding`, `test_deleted_backstop_reference_is_a_finding`, `test_changed_snap_entry_is_a_finding`, `test_added_snap_entry_is_not_a_finding`, `test_new_snapshot_image_is_not_a_finding`, `test_updater_and_commit_in_one_call_writes_shadow_row_only`, `test_git_add_u_is_not_an_updater`, `test_test_change_reason_lets_baseline_through`.
 - [ ] **Step 3:** Run `python -I plugins/rigger-testing/tools/weak-test-guard/tests/test_weak_test_guard.py`; expected: the new finding tests fail.
 - [ ] **Step 4:** Implement per spec D5. Red runs: per pattern row of `is_baseline_image`, per status branch (M, D, R; A not), per branch of `snap_entries_changed`, the updater rule, and the wiring into the deny message.
 - [ ] **Step 5:** Run the guard tests and `python -I plugins/rigger-testing/tests/test_testing_wiring.py`; expected: pass.
@@ -156,10 +158,10 @@
 - Test: `plugins/rigger-core/tools/coord-state/tests/test_coord_state.py`, `test_coordinate_wiring.py`
 
 **Interfaces:**
-- Consumes: Task 2's CLI and exit codes; D1's class names `security-check`, `migration`, `schema`, `contract`, `concurrency`, `irreversible`.
+- Consumes: Task 2's CLI and exit codes; D1's class names (spec D1, items 3-4).
 - Produces: state keys `into: str`, per part `floor: "project" | "token" | "raised" | "no"`, `floor_hits: list[str]`, `raised: list[str]`.
 
-- [ ] **Step 1:** Write tests: `test_init_records_into_default_from_remote_head`, `test_built_records_project_floor` (stub tool printing a `project` hit), `test_built_records_token_floor`, `test_built_records_no_floor`, `test_built_refuses_when_floor_cannot_run` (tool exit 2 → `coord-state: refused: risk floor: <reason>`, state unchanged), `test_raise_records_class_and_never_clears` (a later `built` with no hits keeps `raised`), `test_raise_refuses_unknown_class`, `test_no_option_lowers_the_floor` (`--floor no` refused as unknown), `test_show_prints_floor_column`.
+- [ ] **Step 1:** Write tests: `test_init_records_into_default_from_remote_head`, `test_built_on_state_without_into_uses_the_default_and_records_it`, `test_built_records_project_floor` (stub tool printing a `project` hit), `test_built_records_token_floor`, `test_built_records_no_floor`, `test_built_refuses_when_floor_cannot_run` (tool exit 2 → `coord-state: refused: risk floor: <reason>`, state unchanged), `test_raise_records_class_and_never_clears` (a later `built` with no hits keeps `raised`), `test_raise_refuses_unknown_class`, `test_no_option_lowers_the_floor` (`--floor no` refused as unknown), `test_show_prints_floor_column`.
 - [ ] **Step 2:** Run `python -I plugins/rigger-core/tools/coord-state/tests/test_coord_state.py`; expected: fail.
 - [ ] **Step 3:** Implement; `risk_floor.py` is found inside the same plugin (`../risk-floor/risk_floor.py` from coord_state's folder). Red runs: per branch of the new code, the refusal stage, the never-clear rule and the wiring into `show`.
 - [ ] **Step 4:** Run the coord-state tests; expected: pass.

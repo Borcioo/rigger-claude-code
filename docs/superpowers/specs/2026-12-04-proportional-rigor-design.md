@@ -117,12 +117,15 @@ data, money" as separate triggers (C3, C4) fold into the floor.
    patterns and `symbol:` patterns. The section is read at the base and at the head, and the union
    applies; a change to the section itself is a hit.
 2. **Token hits** from `risk_floor.py`: built-in path tokens (D4).
-3. **Main's classes, kept as written** (`tests.md:14-20` on main): a check that enforces security,
-   money or data integrity (capability, ownership, validation guarding storage, visibility,
-   sanitiser, lock, amount), a data migration, a schema change.
-4. **Added classes** (research verdict 6): a change to a public API or data contract, concurrency
-   (locks, queues, parallel writers), an action users cannot undo (mail sent, an external write,
-   a deletion, a payment).
+3. **Main's classes, kept as written** (`tests.md:14-20` on main): `security-check` (a check that
+   enforces security, money or data integrity: capability, ownership, validation guarding storage,
+   visibility, sanitiser, lock, amount), `migration` (a data migration), `schema` (a schema change).
+4. **Added classes** (research verdict 6): `contract` (a public API or data contract),
+   `concurrency` (locks, queues, parallel writers), `irreversible` (an action users cannot undo:
+   mail sent, an external write, a deletion, a payment).
+
+Without rigger-core installed the tool is absent: the floor is the project section read by hand
+plus classes 3-4, and the rule says so ("needs rigger-core", as the safe-edit rule does).
 
 Classes 3 and 4 are raised by whoever sees them: the plan, the brief, the builder, the reviewer.
 Nobody removes a part from the floor once a tool hit or a raise put it there; coord_state records
@@ -235,12 +238,14 @@ test is weakened to get green.
   Playwright `*-snapshots/` image or BackstopJS `bitmaps_reference/` image, or changes or removes an
   existing entry (`exports[...]`) of a Jest/Vitest `.snap` file, needs the existing
   `Test-change: <reason>` line. A new image or a new `.snap` entry is no finding. A command that
-  runs a known updater (`--update-snapshots`, `-u`/`--updateSnapshot`, `backstop approve`) and
-  commits in one call is denied as "cannot tell", with the hint to commit in its own call.
-  Measured first (Task 5): over the commit history of Rigger and of every local repo with
-  baselines the corpus offers, the new rule's would-deny commits are listed and labelled; it ships
-  only if at most 1 in 20 would-denies lacks a real baseline change. **[call]** reuse the existing
-  guard and reason line; no new hook handler.
+  runs a snapshot updater of a test runner (`playwright test --update-snapshots`, `jest`/`vitest`
+  with `-u` or `--updateSnapshot`, `backstop approve`; never a `git` word such as `git add -u`) and
+  commits in one call is recorded as a shadow row only, never denied, until a later measurement over
+  transcripts supports it. Measured first (Task 5): the file rule is replayed over the commit
+  history of Rigger and of every local repo with baselines; each would-deny is labelled, and a
+  false one is a change with no visible difference (an image re-encoded with identical pixels, a
+  `.snap` entry reformatted with the same value). The file rule ships only if at most 1 in 20
+  would-denies is false. **[call]** reuse the existing guard and reason line; no new hook handler.
 - **Proof of run moves to the commit gate.** The Stop handler is `async` (cannot block), pinned so
   by `tests/test_repo.py:383`, and the repo's latency spike measured it at p95 145-189 ms on Windows
   with a 60 ms launcher floor, so a synchronous Stop gate is out. **[call]** the commit gate
@@ -262,8 +267,9 @@ test is weakened to get green.
   without a fix round (main's backlog rule). The batch PR adds no review of its own.
 - Every part keeps main's one fix round and one scoped re-review (`sonnet`, #65).
 - **[call]** model: `sonnet` for a standard part; the strongest model for a part with any floor
-  hit or raise, plus main's second fresh round after its fix round (#65); the strongest model for a
-  plan's final review. A plan that ships as one PR: its PR review is the final review.
+  hit or raise; main's second fresh round after the fix round (#65) only for project hits and
+  raises, not for token-only parts (15 of 15 client feature parts hit a token); the strongest model
+  for a plan's final review. A plan that ships as one PR: its PR review is the final review.
 - Plan review (`plans-main.md:14-16`) and per-task review "for security, data, money, shared
   infrastructure" (C4) become "a plan that touches the floor" and "per part on the floor".
 - **[call]** a `sonnet` review is cheap but weaker; floor parts get the strongest model because
@@ -283,17 +289,20 @@ test is weakened to get green.
 
 ### D8. Byte budget
 
-The ceiling test sums the Windows rendering (27,293 B today); budgets below are Windows bytes.
+The ceiling test sums the Windows rendering (27,293 B today); budgets below are the per-file
+block sizes that sum produces (raw CRLF file sizes differ by a few dozen bytes).
 
 | File | Now (B) | Target (B) | How |
 |---|---|---|---|
-| `rigger-rules/rules/tests.md` | 2,462 | ≤ 2,150 | bullet 1: affected checks per change, full suite, e2e and gate once per PR; bullet 3: floor sentence (tool path, kept and added classes, raise-only) and the two-intensity floor rigor; the shared-infrastructure tier goes; one presentational clause stays |
+| `rigger-rules/rules/tests.md` | 2,462 | ≤ 2,350 | bullet 1: affected checks per change, full suite, e2e and gate once per PR; bullet 3: floor sentence (tool path, kept and added classes, raise-only) and the two-intensity floor rigor; the shared-infrastructure tier goes; one presentational clause stays |
 | `rigger-rules/rules/plans-main.md` | 2,144 | ≤ 2,110 | plan and per-task review clauses → "the floor" |
 | `rigger-rules/rules/verify.md` | 1,657 | ≤ 1,700 | split: compare with the reference per visible change; screenshot and question once per PR or batch |
 | `rigger-lessons/rules/lessons.md` | 4,236 | ≤ 4,236 | D7 rewrites one bullet in place |
-| Total printed (Windows) | 27,293 | ≤ 27,000 | |
+| Total printed (Windows) | 27,293 | ≤ 27,200 | |
 
-`RULES_CEILING_BYTES` goes to the measured Windows total rounded up to the next 100 (≤ 27,000).
+`RULES_CEILING_BYTES` goes to the measured Windows total rounded up to the next 100 (≤ 27,200). The tests.md target is a budget, not
+a measured fit: the floor sentence alone is about 450 B, so Task 3 cuts the rest of the file to
+meet it, and a miss is reported, never paid for by raising the ceiling.
 Every wording change gets its `RULES_WORDING` pair in `tests/test_assembly_golden.py`, applied in
 order (a pair's old side is the frozen fixture text or the previous pair's result); sentences
 pinned elsewhere (`test_core_wiring.py:24-25`, `test_coordinate_wiring.py:322`,
@@ -372,7 +381,8 @@ are for the added code only.
 ## Simpler version
 
 Tasks 3, 4 and 5 only (~9.5 h, ~340 code-or-text lines, ~560 test lines), with the floor sentence
-naming the project list and the classes instead of the tool. It drops: the computed floor (D4; an
+naming the project list and the classes instead of the tool, and Task 4 without the tool output in
+briefs, `init --into`, `--raise` and the `floor lowered` check. It drops: the computed floor (D4; an
 agent can still under-classify, and nothing records a raise), proof-of-run enforcement (D5's
 commit gate stays shadow), and the benchmark (field check only, so no controlled number).
 **[call]** the full version: a floor an agent cannot lower is the point of direction 4, and
