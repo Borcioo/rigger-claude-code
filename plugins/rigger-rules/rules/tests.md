@@ -4,7 +4,7 @@
   suite after a group of related tasks, before a commit others build on, before and after every
   merge, and for shared infrastructure (auth, routing, build, schema, a helper with several
   callers; fix rounds too); full e2e only at merges and shared infrastructure, else the changed
-  specs. Say which tests ran and why. Lint every file the commit holds (or all), never a
+  specs. Say which tests ran and why. Lint every file the commit holds, never a
   hand-picked list.
 - A test is evidence only if it can fail: show it red on its own assertion, not an import or
   syntax error, with output proving it ran (`1 passed`); a name filter that matches nothing can
@@ -18,12 +18,13 @@
   nothing relies on gets no test but is listed with why. The risk floor (nobody lowers it) is those
   checks, data migrations, schema changes and the path and symbol patterns under the project
   CLAUDE.md's `## Risk floor`, if any. Everything else gets one test per behaviour a user would
-  notice and one red run per test. A brief or report names which checks it treated as full.
+  notice and one red run per test; CSS and layout get neither: a visual check proves them.
+  A brief or report names the checks it treated as full.
 - Tests check the requirement, never define it. Never special-case or hard-code to pass one;
   a test you believe is wrong is reported, not worked around. Never get to green by weakening a
   test: removing, loosening or skipping one needs a reason in the report, with the test-dir diff.
 - Anything that can report "nothing" (leak check, sweep, lint, audit, aggregate, eval
   score, exclusion pattern) fails on 0 files read or a missing input and gets a positive
-  control it must catch; a diagnostic or spike gets an input with a known answer.
-- A "test" on the real code path writes real data: before running one against a shared database,
-  site or device, check what it writes and force its dry-run flag.
+  control; a diagnostic or spike gets a known-answer input.
+- A test on the real code path writes real data: on a shared database, site or device, check
+  what it writes and force its dry-run flag first.
