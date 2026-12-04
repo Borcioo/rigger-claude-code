@@ -438,6 +438,57 @@ NOT_ASSERTS = ["expect()->extend('toBeOne', fn () => 1);", "| use expect($value)
                "    message = 'assert x == 1 failed' + \"self.assertTrue(\""]
 
 
+PNG_A = "\x89PNG\x00\x01first image"
+PNG_B = "\x89PNG\x00\x02second image"
+SNAP = 'exports[`cart total 1`] = `"10.00"`;\n'
+BASELINE_BASE = dict(BASE, **{
+    "e2e/home.spec.ts-snapshots/home-chromium.png": PNG_A,
+    "backstop_data/bitmaps_reference/home.png": PNG_A,
+    "src/__snapshots__/cart.test.js.snap": SNAP,
+})
+
+
+class BaselineTests(unittest.TestCase):
+    """A changed or removed visual baseline is a test change; a new one is not."""
+
+    def reason_for(self, files):
+        repo = Repo(self, BASELINE_BASE)
+        repo.change(files)
+        return reason_of(run_hook('git commit -m "fix"', repo.root))
+
+    def test_a_changed_playwright_snapshot_is_a_finding(self):
+        reason = self.reason_for({"e2e/home.spec.ts-snapshots/home-chromium.png": PNG_B})
+        self.assertIsNotNone(reason)
+        self.assertIn("baseline changed: e2e/home.spec.ts-snapshots/home-chromium.png", reason)
+
+    def test_a_deleted_backstop_reference_is_a_finding(self):
+        reason = self.reason_for({"backstop_data/bitmaps_reference/home.png": None})
+        self.assertIsNotNone(reason)
+        self.assertIn("baseline changed: backstop_data/bitmaps_reference/home.png", reason)
+
+    def test_a_changed_snap_entry_is_a_finding(self):
+        reason = self.reason_for({"src/__snapshots__/cart.test.js.snap": SNAP.replace("10.00", "12.00")})
+        self.assertIsNotNone(reason)
+        self.assertIn("baseline changed: src/__snapshots__/cart.test.js.snap", reason)
+
+    def test_an_added_snap_entry_is_not_a_finding(self):
+        added = SNAP + '\nexports[`cart total 2`] = `"5.00"`;\n'
+        self.assertIsNone(self.reason_for({"src/__snapshots__/cart.test.js.snap": added}))
+
+    def test_a_new_snapshot_image_is_not_a_finding(self):
+        self.assertIsNone(self.reason_for({"e2e/home.spec.ts-snapshots/menu-chromium.png": PNG_B}))
+
+    def test_a_reason_lets_a_changed_baseline_through(self):
+        repo = Repo(self, BASELINE_BASE)
+        repo.change({"e2e/home.spec.ts-snapshots/home-chromium.png": PNG_B})
+        self.assertIsNone(reason_of(run_hook('git commit -m "fix" -m "%s"' % REASON, repo.root)))
+
+    def test_an_image_outside_a_baseline_folder_is_not_a_finding(self):
+        repo = Repo(self, dict(BASE, **{"assets/logo.png": PNG_A}))
+        repo.change({"assets/logo.png": PNG_B})
+        self.assertIsNone(reason_of(run_hook('git commit -m "fix"', repo.root)))
+
+
 class PatternTests(unittest.TestCase):
     def test_each_skip_form_is_found(self):
         for path, removed, added in SKIP_ROWS:

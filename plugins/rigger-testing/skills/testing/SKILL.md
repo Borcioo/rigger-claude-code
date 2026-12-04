@@ -65,6 +65,17 @@ The Tests rule holds what must hold; this skill is how to meet it with fewer, st
 
 ## Red runs
 
+- What each change gets:
+
+  | Change | New test | Red run |
+  |---|---|---|
+  | Logic off the risk floor | one per behaviour a user or caller would notice | one per new test |
+  | Logic on the risk floor | the same, plus one per check | per the two bullets below |
+  | Style, copy, markup with no branch, a config value off the floor | none, except behaviour a style carries (focus, keyboard, state, a hidden control) | none: compare the real output with its reference |
+  | Docs and comments | none | none |
+
+  Changed visual baselines (Playwright snapshots, `.snap` entries, reference images) are a test
+  change: the commit needs a `Test-change:` reason.
 - Break the covered code once per new test and remove each new runtime check once; it must go red
   on its own assertion. Name what you mutated. A mutation that resolves to the same value, or a run
   failing on an unrelated check, proves nothing.
@@ -73,7 +84,7 @@ The Tests rule holds what must hold; this skill is how to meet it with fewer, st
   each match branch, each row of a pattern or name table, each stage (prefilter, chunk edge, page,
   batch) and the wiring (unhook the callback). A check whose removal stays green is untested
   (write the test) or redundant (delete it, naming the layer that guarantees it, once an independent implementation of that layer, such as a second parser for markup, also fails to break it); a comment states only guarantees a test proves.
-- **Other full-risk work** (shared infrastructure, migrations): one mutation per branch, up to 5
+- **Other checks on the risk floor:** one mutation per branch, up to 5
   per check, chosen by what callers rely on, the branches the brief lists under Risk first. Here
   only, a surviving mutant
   that changes nothing a caller or user relies on (a log line, an internal capacity, an equivalent
@@ -150,7 +161,7 @@ The Tests rule holds what must hold; this skill is how to meet it with fewer, st
 - Wait for the condition (auto-waiting assertion, poll the state), never a sleep.
 - Each test owns its data and assumes nothing about order; run with shuffled order and a printed
   seed (commands per stack in `rigger-core:stack-tooling`).
-- Repeat new and changed tests several times before merge (`--repeat-each` for Playwright,
+- Repeat new and changed e2e and timing-sensitive tests several times before merge (`--repeat-each` for Playwright,
   `rigger-core:e2e-playwright-speed`); most flaky tests are flaky from the day they are written.
 - Time is pinned: a frozen clock ("today" the real clock cannot reach, an exact budget value),
   timing-sorted output compared as a set, a spawn budget with room for an interpreter stall, and a

@@ -66,7 +66,9 @@ path, the printed slice, the routing table and rules below, and for each entry o
   a detector its catch and false-positive rate on real data. Prefer zero-cost fixes.
 - **A rule change needs evidence.** An entry with `signal_type: agent-observation`, or with none, only proposes: it changes no rule until a user correction, a test failure or a review finding backs it, however many entries repeat it. Name that `source_ref` in the proposal. A second occurrence names both sources.
 - **A project class becomes a skill or global rule only when a second project has it.**
-- Merge duplicates, sharpen vague rules, delete rules that proved wrong; cut before you add.
+- Merge duplicates, sharpen vague rules, delete rules that proved wrong; cut before you add. A rule
+  enters a rules file only for a second occurrence or one severe incident (security, data loss,
+  money, production down); a run that adds bytes to the printed rules removes as many.
 
 ## Step 3: apply
 

@@ -71,8 +71,8 @@ Each entry: what happens, then what to do.
     over the documented values, and a pixel-tolerance comparison then fails on the docs. When the
     render contradicts the docs, port the render and report the conflict. Diff rebuilt sections
     against the source by screenshot at the same width.
-15. **An axe gate proves only what axe sees.** A "no new violations" rule ships with a per-task axe
-    spec; allowlist a failing node by your own selector, never axe's `target` string (it changes
+15. **An axe gate proves only what axe sees.** A "no new violations" rule ships with an axe spec run
+    once per pull request that changes UI; allowlist a failing node by your own selector, never axe's `target` string (it changes
     with the page); after content moves layer (shadow root, top layer) a known failing node proves
     axe still sees it.
 16. **A sliver of the next slide means a fractional frame width.** Set the slider viewport to whole

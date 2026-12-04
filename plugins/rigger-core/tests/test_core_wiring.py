@@ -22,8 +22,10 @@ COMPACT_GUARD = CORE / "tools" / "context-guard" / "compact_guard.py"
 SID = "1234d76d-5612-4458-8c62-41bf0710415f"
 DROPPED_PREFIXES = ("CLAUDE_", "HARNESS_")
 NOTICE = "rigger: Python 3.9+ not found; rigger-core hooks are off\n"
-FLOOR_SENTENCE = ("The risk floor (nobody lowers it) is those checks, data migrations, schema changes and the path "
-                  "and symbol patterns under the project CLAUDE.md's `## Risk floor`, if any.")
+FLOOR_SENTENCE = ("The risk floor is a check that enforces security, money or data integrity (capability, ownership, "
+                  "validation guarding storage, visibility, sanitiser, lock, amount), a data migration, a schema change, "
+                  "a public API or data contract, concurrency, an action users cannot undo, and the paths and symbols "
+                  "under the project CLAUDE.md's `## Risk floor`; anyone raises a change to it, nobody lowers it.")
 UNSAFE = "---\nsafe_to_compact: false\nupdated: 2026-11-03T10:00:00+00:00\n---\n## Goal\nship it\n"
 
 
@@ -265,9 +267,9 @@ class SecondReviewRoundTests(unittest.TestCase):
 
     def test_floor_changes_get_a_second_round(self):
         overview = flat(SKILL.read_text(encoding="utf-8").split("\nWords used below.", 1)[0])
-        self.assertIn("one review per plan, plus a per-task review for security, data, money and shared "
-                      "infrastructure; a change on the risk floor also gets a second fresh reviewer after the "
-                      "first review's fix round;", overview)
+        self.assertIn("one review per plan, plus a per-task review on the risk floor; a change on the risk floor "
+                      "also gets a second fresh reviewer after the first review's fix round;", overview)
+        self.assertNotIn("security, data, money and shared infrastructure", overview)
         self.assertNotIn("a Risk-full change also gets a second fresh reviewer", overview)
 
     def test_the_second_round_stops_for_a_re_plan_like_the_re_review(self):

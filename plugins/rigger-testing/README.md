@@ -23,7 +23,7 @@ fixtures, flakiness).
 
 `tools/weak-test-guard/weak_test_guard.py` runs before a Bash or PowerShell `git commit` (two
 `PreToolUse` handlers in `hooks/hooks.json`, filtered with `if` on `*commit*`). A commit whose diff
-removes tests, adds a skip or drops assertions is denied with the findings unless its message holds
+removes tests, adds a skip, drops assertions or changes a visual baseline is denied with the findings unless its message holds
 a `Test-change: <reason>` line.
 
 ## Shadow gates

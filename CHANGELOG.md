@@ -10,6 +10,12 @@ format. Releases are tagged `v<version>`.
 - rigger-rules, rigger-core, rigger-testing: CSS and layout get no unit test and no red run; a
   visual check proves them. The Tests rule's "one red run per test" had led agents to break CSS on
   purpose to red-run tests that asserted CSS rule text.
+- rigger-rules, rigger-core, rigger-review, rigger-testing, rigger-lessons: rigor follows the risk floor.
+  After each change only the fast checks run (affected tests, lint, types); the full suite, e2e and the
+  gate run once per pull request, so a side session no longer runs the full gate. The floor keeps its
+  checks and adds API contracts, concurrency and irreversible actions; style, copy and markup get no
+  test and no red run, and a changed visual baseline needs a `Test-change:` reason at commit. Rules
+  change in curation, after a repeat or one severe incident.
 
 ## [0.10.0] - 2026-12-03
 

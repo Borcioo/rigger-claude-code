@@ -30,7 +30,7 @@ SHELL_LINE = "**the PowerShell tool is the default shell**"
 TABLE_HEADER = "| Before | Skill |\n|---|---|\n"
 # Every session loads these sections: they may be rewritten, never grown. Lower the ceiling when they shrink.
 # The sum is the rendered general layer with module options at their defaults (D20).
-RULES_CEILING_BYTES = 27300
+RULES_CEILING_BYTES = 27200
 SLOTS_CEILING_BYTES = 1200
 SLOTS_ID = "slots.slots"
 RULES_MIN_FILES = 18
@@ -509,8 +509,8 @@ class PortedLessonTests(unittest.TestCase):
                       "the real worktree.", flat_file(TESTING_SKILL))
 
     def test_a_reviewer_re_measures_a_sample_of_visual_measurements(self):
-        self.assertIn("recount an agent's total, and have a read-only reviewer re-measure a sample of a builder's "
-                      "own visual measurements, before relaying it.",
+        self.assertIn("recount an agent's total before relaying it, and on the risk floor have a read-only reviewer "
+                      "re-measure a sample of a builder's own visual measurements.",
                       flat_file(CORE / "skills" / "orchestrating-subagents" / "SKILL.md"))
 
 
@@ -533,6 +533,26 @@ class PlansRuleTests(unittest.TestCase):
         text = self.flat("plans-main.md")
         self.assertIn("Task 1 of a plan builds the cheap machine checks later tasks rely on", text)
         self.assertIn("expected values of low-risk tests", text)
+
+    def test_the_full_suite_runs_once_per_pull_request(self):
+        text = self.flat("tests.md")
+        self.assertIn("After each change, run only the fast checks", text)
+        self.assertIn("The full suite, full e2e and the gate run once per pull request, on its head.", text)
+        self.assertNotIn("shared infrastructure", text)
+
+    def test_presentational_changes_get_no_test_and_no_red_run(self):
+        self.assertIn("style, copy and markup get neither: compare the real output with its reference.",
+                      self.flat("tests.md"))
+
+    def test_the_owner_check_runs_once_per_pull_request(self):
+        text = self.flat("verify.md")
+        self.assertIn("Compare each visible change with its reference", text)
+        self.assertIn("Once per pull request (per task without one) do a short hands-on check", text)
+
+    def test_plan_and_task_reviews_follow_the_risk_floor(self):
+        text = self.flat("plans-main.md")
+        self.assertIn("or touching the risk floor (Tests rule)", text)
+        self.assertIn("per task only on the risk floor.", text)
 
     def test_the_over_estimate_rule_uses_the_rescaled_estimate(self):
         text = self.flat("plans.md")

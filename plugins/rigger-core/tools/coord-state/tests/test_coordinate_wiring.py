@@ -254,11 +254,13 @@ class CoordinateWiring(unittest.TestCase):
                             "`coord_state` refuses an earlier `move <part> started`"), flat_step(2))
 
     def test_one_owner_of_the_full_gate(self):
+        self.assertIn("a side session runs the project's incremental gate where one exists and its affected tests, "
+                      "lint and types where that refuses or none exists, never the full gate;", flat_step(3))
         for number in (3, 4):
             step = flat_step(number)
             with self.subTest(step=number):
-                self.assertRegex(step, r"[Aa] side session runs the full gate on its branch before it reports")
-                self.assertIn("you gate each batch of parts once (step 5)", step)
+                self.assertNotRegex(step, r"[Aa] side session runs the full gate on its branch")
+                self.assertRegex(step, r"[Yy]ou gate each batch of parts once \(step 5\)")
                 self.assertNotIn("once per merge point", step)
                 self.assertNotIn("at checkpoints", step)
         self.assertIn("The orchestrator runs the full gate once per batch of parts", SKILL)
@@ -278,7 +280,7 @@ class CoordinateWiring(unittest.TestCase):
                            flat_step(5))
 
     def test_a_parts_gate_evidence_names_its_status_file_and_tree(self):
-        self.assertIn("its `status.txt` path and the tree id its gate printed", flat_step(3))
+        self.assertIn("the incremental gate's status path and tree id when it ran one", flat_step(3))
         self.assert_all_in(("`gate.py --verify <its status.txt>`",
                             "compute `git rev-parse <checked sha>^{tree}` yourself"), flat_step(4))
 
@@ -319,7 +321,8 @@ class CoordinateWiring(unittest.TestCase):
     def test_coordinate_names_the_floor_hits_in_build_and_review_briefs(self):
         step_three = " ".join(COORDINATE[COORDINATE.index("\n3. "):COORDINATE.index("\n4. ")].split())
         self.assertIn("A build or review brief also names the part's floor hits: its paths that match the "
-                      "project CLAUDE.md's `## Risk floor`.", step_three)
+                      "project CLAUDE.md's `## Risk floor`, and any class of the tests rule's risk floor the part "
+                      "touches; a review brief asks for correctness only.", step_three)
 
     def test_coordinate_restarts_a_part_after_its_fix_round_only_with_a_re_plan(self):
         step_four = " ".join(COORDINATE[COORDINATE.index("\n4. "):COORDINATE.index("\n5. ")].split())

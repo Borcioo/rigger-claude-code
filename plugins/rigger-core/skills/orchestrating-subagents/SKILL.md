@@ -11,12 +11,12 @@ description: >-
 
 Overrides superpowers' subagent-driven-development and dispatching-parallel-agents where they
 differ: implementation agents may run in parallel in separate worktrees; a fresh implementation
-agent after the first fix round; one review per plan, plus a per-task review for security, data, money and shared infrastructure; a
+agent after the first fix round; one review per plan, plus a per-task review on the risk floor; a
 change on the risk floor also gets a second fresh reviewer after the first review's fix round; a silent
 agent is checked after 20 minutes.
 
-Words used below. **Risk** is the mark a brief gives its change, `full` or `low`, as the tests
-rule defines it (rigor follows risk, check by check); a full change gets a red run per new guard
+Words used below. **Risk** is the mark a brief gives its change, `full` (on the tests rule's risk floor) or
+`low`; a full change gets a red run per new guard
 (the guard's code mutated once, the failing test shown) and a fresh reviewer. A **gate** is the project's full check command. A **merge point** is a
 merge of finished work into the integration branch (the branch parts merge into before the default
 branch). A **phase** is a group of plan tasks that merge together; its **backlog** holds the Minor
@@ -116,8 +116,9 @@ failure on the stronger model goes to the user with the diagnosis.
   lesson captured this session, and the exact gate commands. A brief has no Context or Background
   section: every line is an instruction, an input or an output (the template's Plan context field
   carries constraints and stays).
-- Strongest model for security-sensitive work, design and every final review; `sonnet` for
-  mechanical edits and for re-reviews inside a fix round. Never `haiku` for review or
+- Strongest model for security-sensitive work, design, every final review and the review of a
+  part on the risk floor; `sonnet` for mechanical edits, the review of a part off the floor and
+  re-reviews inside a fix round. A review brief asks for correctness only: no style or naming. Never `haiku` for review or
   verification: it reports false findings.
 - Every brief's first line is the bare `Job: <plan>.<task>.<stage>`, side-session briefs too:
   `<plan>` is the plan file name without `.md` (outside a plan, a label such as an issue number),
@@ -130,8 +131,9 @@ failure on the stronger model goes to the user with the diagnosis.
   file-disjoint. Every count, line number, baseline or code value a plan or brief
   names comes from a command run now and pasted (`git ls-files` for file counts, the gate's own
   scanner for lines), or from reading every route that sets the value, never from a summary. A count passed between
-  agents names its unit and the tree or commit it was counted on; recount an agent's total, and have a
-  read-only reviewer re-measure a sample of a builder's own visual measurements, before relaying it.
+  agents names its unit and the tree or commit it was counted on; recount an agent's total before
+  relaying it, and on the risk floor have a read-only reviewer re-measure a sample of a builder's
+  own visual measurements.
 - After the first fix round, dispatch a fresh implementation agent (brief + last report) instead of
   resuming.
 - A report whose first line is `STATUS: PARTIAL` or `STATUS: BLOCKED` is accepted only with the exact call, its raw output and one

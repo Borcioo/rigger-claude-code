@@ -11,11 +11,10 @@
   kind's other tasks and record the ratios in the state file.
 - Task 1 of a plan builds the cheap machine checks later tasks rely on; write the expected
   values of low-risk tests in the plan.
-- Plan size decides the process: more than 5 tasks, or touching security, data, migrations or
-  shared infrastructure (auth, routing, build, schema): a reviewer subagent checks the plan first
-  and execution is subagent-driven unless mechanical; otherwise the main session implements it.
-  Review once, at the end, by a strongest-model subagent; per task only for security, data, money,
-  shared infrastructure.
+- Plan size decides the process: more than 5 tasks, or touching the risk floor (Tests rule): a
+  reviewer subagent checks the plan first and execution is subagent-driven unless mechanical;
+  otherwise the main session implements it. Review once, at the end, by a strongest-model
+  subagent; per task only on the risk floor.
 - After a plan is approved, a plan with independent parts follows `/rigger-core:coordinate` unless
   I say to do it here; the rest runs here. Write `plan: <plan path>` into the state file
   frontmatter: the plan is my OK up to merges into the integration branch (where parts merge

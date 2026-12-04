@@ -27,8 +27,9 @@
   it at the end of the current task: a strongest-model subagent checks each proposal (general?
   already covered? precise and short?); rules go where their scope says; a project class becomes a
   skill or global rule only when a second project has it; then clear the entries. Merge
-  duplicates, sharpen vague rules, delete rules that proved wrong, keep the rules files short: cut
-  before you add.
+  duplicates, sharpen vague rules, delete rules that proved wrong; a rule enters a rules file only
+  for a second occurrence or one severe incident (security, data loss, money, production down);
+  cut before you add.
 - Background batches are off by default. When the user sets `RIGGER_LESSONS_BATCH=1`, the
   SessionStart hook starts a batch of 5 entries at most every 2 hours; it calls `claude -p`, which
   uses the user's plan or API credit (`plugins/rigger-lessons/README.md`: cost per batch). A batch merges repeats, moves entries a rule or
@@ -38,7 +39,7 @@
   date first, then those with evidence; an entry it leaves in the inbox waits behind the others.
 - A `global` rule goes to `<config dir>/rigger/rules.d/lessons.md` (`$CLAUDE_CONFIG_DIR`, else
   `~/.claude`), created if missing: the rigger-rules loader, when installed, prints every file in
-  that folder at session start, so the rule applies from the next session. Files in the plugin cache are never edited, and nothing needs updating.
+  that folder at session start, so the rule applies from the next session.
   Each rule is one short bullet under a heading for its topic. To suggest a rule for the Rigger
   plugins themselves, draft an issue body for `Borcioo/rigger-claude-code` into a local file and
   file it only after the user's OK.

@@ -88,8 +88,10 @@ denied (a substitution in those arguments runs here and is denied too).
 Fails open: no commit, `cd` without a folder (`cd -` too), a `cd` inside a bash pipeline (read as if it stayed),
 an interactive add, staging outside the repository, another program that writes files (`python x.py`),
 no repository, a git error, 8 s of git calls, a diff over MAX_DIFF bytes, or any exception prints nothing.
-Loosening an assertion in place (`toBe(3)` to `toBeTruthy()`), a test replaced by a vacuous one, data
-provider rows and snapshot updates are not detected.
+A visual baseline that changes or goes (a Playwright `*-snapshots/` file, a BackstopJS `bitmaps_reference/`
+file, or a removed or changed line of a `.snap` file) is a test change too; a new baseline file or `.snap` entry is
+not. Loosening an assertion in place (`toBe(3)` to `toBeTruthy()`), a test replaced by a vacuous one, data
+provider rows and a baseline updater run in the same command as the commit are not detected.
 
 Usage: python -I -S weak_test_guard.py   (event JSON on stdin)
 """
@@ -114,6 +116,9 @@ SHOWN = 8   # findings listed in a denial
 SYMBOL_MIN = 5   # shorter defined names (`get`, `user`, `init`) say nothing about which test covered them
 
 CODE_EXT = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".php", ".go")
+# Visual baselines: a git pathspec glob (`*` crosses folders) and the same test on a diff path.
+BASELINE_SPECS = ("*-snapshots/*", "*bitmaps_reference/*", "*.snap")
+BASELINE_DIR = re.compile(r"(?:^|/)(?:[^/]+-snapshots|bitmaps_reference)/")
 TEST_DIRS = frozenset(("test", "tests", "__tests__", "spec", "specs", "e2e"))
 THIRD_PARTY = frozenset(("vendor", "node_modules", "vendor_prefixed", "third_party", "third-party", "bower_components"))
 TEST_FILE = re.compile(r"^test_.*\.py$|_test\.(?:py|go)$|\.(?:test|spec|cy)\.[cm]?[jt]sx?$|Test\.php$")
@@ -282,9 +287,28 @@ def _runs(hunk, sign, php):
     return found
 
 
+def is_baseline(path):
+    """A visual baseline: a file under a Playwright `*-snapshots` or BackstopJS `bitmaps_reference` folder, or a `.snap`."""
+    return path.endswith(".snap") or bool(BASELINE_DIR.search(path))
+
+
+def baseline_findings(parsed):
+    """A baseline file changed, deleted or renamed away; for a `.snap`, only a removed or changed line counts."""
+    out = []
+    for f in parsed:
+        if not (is_baseline(f.path) or (f.old_path and is_baseline(f.old_path))) or f.new:
+            continue
+        if f.path.endswith(".snap") and not f.deleted and not f.old_path:
+            if not any(sign == "-" for hunk in f.hunks for sign, _ in hunk):
+                continue
+        out.append("baseline changed: %s" % (f.old_path or f.path))
+    return out
+
+
 def findings(diff_text):
     """Findings of a unified diff, as short English lines."""
-    files = [f for f in parse_diff(diff_text) if f.path.endswith(CODE_EXT)]
+    parsed = parse_diff(diff_text)
+    files = [f for f in parsed if f.path.endswith(CODE_EXT)]
     tests = [f for f in files if is_test_path(f.path)]
     code = [f for f in files if not is_test_path(f.path)
             and not any(part.lower() in THIRD_PARTY for part in f.path.split("/"))]
@@ -359,7 +383,7 @@ def findings(diff_text):
     kept = sum(len(ASSERT.findall(code_part(text))) for _, text, _ in added_lines)
     if gone > kept:
         out.append("assertions in test files: %d removed, %d added" % (gone, kept))
-    return out
+    return out + baseline_findings(parsed)
 
 
 # --- the command -----------------------------------------------------------------------------------------------
@@ -1525,7 +1549,7 @@ def check(command, cwd, powershell):
     base = (commit.base or "HEAD") + ("~1" if commit.amend else "")
     args =["diff", "-M", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/",
             "--dst-prefix=b/", "--cached", base, "--"]
-    args += ["*" + ext for ext in CODE_EXT]
+    args += ["*" + ext for ext in CODE_EXT] + list(BASELINE_SPECS)
     if commit.stages or commit.all or commit.pathspecs:
         scratch = tempfile.mkdtemp(prefix="weak-test-guard-")
         try:
