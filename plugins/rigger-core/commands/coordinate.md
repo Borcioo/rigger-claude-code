@@ -43,8 +43,8 @@ one full gate runs on the machine at a time.
    gets its own session (a session's model is fixed when it starts), and a lane never reviews its own
    work: reviews run in a review session, fix rounds in the lane's session. List every stage up front
    with its lane, model and whether it is heavy (starts a heavy job: WSL, Docker, wp-env or e2e, the
-   list the 2-at-a-time limit below counts) or light (writes files and runs tests, the full gate a
-   side session runs before it reports included, which starts only while `mem-check` allows, as
+   list the 2-at-a-time limit below counts) or light (writes files and runs tests, a side session's
+   incremental gate or affected checks included, which starts only while `mem-check` allows, as
    every build or test does): running this command is the user's ask
    for each; a part that waits names the exact input it waits for. A lane's next part starts only
    after the previous part is merged: add it with `--waits-on <previous part>`, and `coord_state`
@@ -110,7 +110,7 @@ one full gate runs on the machine at a time.
    second failure on one step split the task or move it to a stronger model. A follow-up of a few
    lines for an idle session's files may go to the integrating session as its own commit when no
    other writer is active on those files. After the evidence check, call
-   `move <part> built --head <sha> --evidence '<its gate pass line>'`; after a review with no
+   `move <part> built --head <sha> --evidence '<its checks' exit lines>'`; after a review with no
    finding for the part, `move <part> reviewed --evidence '<review result>'`; a fix round sends it
    back with `move <part> started --evidence '<finding>'`; after its one fix round, a Critical or Important
    finding in the part's range stops the part for a re-plan, and it restarts only with

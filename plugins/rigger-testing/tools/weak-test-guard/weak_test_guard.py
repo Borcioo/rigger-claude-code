@@ -1382,7 +1382,7 @@ def _git(args, cwd, env=None):
 
 
 def _holds_tests(folder, targets, top):
-    """True when a target names a tracked test file or a folder or glob that holds one, or the shell expands it
+    """True when a target names a tracked test file or baseline, or a folder or glob that holds one, or the shell expands it
     (a variable, `~`, a backtick, a brace) to a name the guard cannot see."""
     if any(ch in t for t in targets for ch in "$~`{"):
         return True
@@ -1394,7 +1394,7 @@ def _holds_tests(folder, targets, top):
         listed = _git(["ls-files", "-z", "--"] + specs, folder).decode("utf-8", "replace")
     except GitFailed:
         return True   # a target git cannot read (a glob outside the repository): it may hold tests
-    return any(is_test_path(path) for path in listed.split("\0") if path)
+    return any(is_test_path(path) or is_baseline(path) for path in listed.split("\0") if path)
 
 
 def _no_filters(folder):

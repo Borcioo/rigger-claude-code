@@ -483,6 +483,31 @@ class BaselineTests(unittest.TestCase):
         repo.change({"e2e/home.spec.ts-snapshots/home-chromium.png": PNG_B})
         self.assertIsNone(reason_of(run_hook('git commit -m "fix" -m "%s"' % REASON, repo.root)))
 
+    def test_a_renamed_baseline_is_a_finding_on_its_old_name(self):
+        for old, new in (("e2e/home.spec.ts-snapshots/home-chromium.png", "e2e/home.spec.ts-snapshots/start-chromium.png"),
+                         ("src/__snapshots__/cart.test.js.snap", "src/__snapshots__/basket.test.js.snap")):
+            with self.subTest(old=old):
+                reason = self.reason_for({old: None, new: BASELINE_BASE[old]})
+                self.assertIsNotNone(reason)
+                self.assertIn("baseline changed: %s" % old, reason)
+
+    def test_a_step_that_changes_a_baseline_before_the_commit_is_unclear(self):
+        repo = Repo(self, BASELINE_BASE)
+        png = "e2e/home.spec.ts-snapshots/home-chromium.png"
+        for command, tool, step in (("rm %s && git commit -am x" % png, "Bash", "`rm`"),
+                                    ("cp a.png %s && git commit -am x" % png, "Bash", "`cp`"),
+                                    ("mv a.png %s && git add -A && git commit -m x" % png, "Bash", "`mv`"),
+                                    ("Remove-Item %s; git commit -am x" % png, "PowerShell", "`Remove-Item`")):
+            with self.subTest(command=command):
+                reason = reason_of(run_hook(command, repo.root, tool=tool))
+                self.assertIsNotNone(reason)
+                self.assertTrue(reason.startswith(UNCLEAR), reason)
+                self.assertIn(step, reason)
+
+    def test_a_snapshot_updater_before_the_commit_passes(self):
+        repo = Repo(self, BASELINE_BASE)
+        self.assertIsNone(reason_of(run_hook("npx playwright test --update-snapshots && git commit -am x", repo.root)))
+
     def test_an_image_outside_a_baseline_folder_is_not_a_finding(self):
         repo = Repo(self, dict(BASE, **{"assets/logo.png": PNG_A}))
         repo.change({"assets/logo.png": PNG_B})

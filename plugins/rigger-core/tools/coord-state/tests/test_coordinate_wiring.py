@@ -263,6 +263,7 @@ class CoordinateWiring(unittest.TestCase):
                 self.assertRegex(step, r"[Yy]ou gate each batch of parts once \(step 5\)")
                 self.assertNotIn("once per merge point", step)
                 self.assertNotIn("at checkpoints", step)
+        self.assertNotIn("full gate", flat_step(2))
         self.assertIn("The orchestrator runs the full gate once per batch of parts", SKILL)
         self.assertNotIn("once per merge point", SKILL)
 
