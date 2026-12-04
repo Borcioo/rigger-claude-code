@@ -37,7 +37,8 @@ The Tests rule holds what must hold; this skill is how to meet it with fewer, st
 - A new case for an existing behaviour is a new row in its table or parameterised test, not a new
   test function. A new behaviour gets its own test instead of growing an old one.
 - Write no test to raise coverage, for logic-free code (getters, constants, framework calls,
-  styling) or that restates the implementation (a change detector). Delete or rewrite one you find.
+  styling that carries no behaviour) or that restates the implementation (a change detector).
+  Delete or rewrite one you find.
 - Assert only what the behaviour needs; a test that prints values instead of asserting them is
   not a test. Assert a parsed value, never a substring of its serialised form (`'page=2'` matches
   `per_page=250`).
