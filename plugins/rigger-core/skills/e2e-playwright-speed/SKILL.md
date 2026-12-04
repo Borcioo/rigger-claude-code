@@ -53,8 +53,8 @@ Time almost never goes into the assertions. Look for:
 | When | Command | Runs |
 |---|---|---|
 | While working on a task | `e2e:changed` (`--only-changed=<base>`) | specs that import a changed file |
-| Per task / per fix round | `e2e:quick` | parallel projects, one engine (chromium) |
-| Checkpoint (merge, before a release, shared infrastructure touched) | full suite, or shards | everything, every engine |
+| Before a part reports / per fix round | `e2e:quick` | parallel projects, one engine (chromium) |
+| Once per pull request, before a release | full suite, or shards | everything, every engine |
 
 Rules for agents and briefs:
 

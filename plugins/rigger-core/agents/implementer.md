@@ -14,7 +14,7 @@ The brief gives:
 EDIT - files and lines to change.
 FIX ZONE (optional) - paths where you may fix the root cause of the task: at most 5 changed lines per file, only when the gate covers it.
 GATE - the command that proves the change.
-RISK (optional) - the full checks (one red run per branch, table row, stage and wiring) and the capped checks (one per branch, up to 5 per check); without it, one red run per test. CSS and layout get no test and no red run: a visual check proves them; behaviour a style carries (focus, keyboard, state, a control hidden from a role) is tested as that behaviour.
+RISK (optional) - the full checks (one red run per branch, table row, stage and wiring) and the capped checks (one per branch, up to 5 per check); without it, one red run per new logic test. Style, copy and markup get no test and no red run: compare the real output with its reference; behaviour a style carries (focus, keyboard, state, a control hidden from a role) is tested as that behaviour.
 
 Work:
 - Read the EDIT lines first; read more only when they are not enough.

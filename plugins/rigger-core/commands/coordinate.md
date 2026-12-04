@@ -43,8 +43,8 @@ one full gate runs on the machine at a time.
    gets its own session (a session's model is fixed when it starts), and a lane never reviews its own
    work: reviews run in a review session, fix rounds in the lane's session. List every stage up front
    with its lane, model and whether it is heavy (starts a heavy job: WSL, Docker, wp-env or e2e, the
-   list the 2-at-a-time limit below counts) or light (writes files and runs tests, the full gate a
-   side session runs before it reports included, which starts only while `mem-check` allows, as
+   list the 2-at-a-time limit below counts) or light (writes files and runs tests, a side session's
+   incremental gate or affected checks included, which starts only while `mem-check` allows, as
    every build or test does): running this command is the user's ask
    for each; a part that waits names the exact input it waits for. A lane's next part starts only
    after the previous part is merged: add it with `--waits-on <previous part>`, and `coord_state`
@@ -71,8 +71,9 @@ one full gate runs on the machine at a time.
    where sessions cannot start (last paragraph) and in "A refused start".
 3. Every brief states: goal, files, what done looks like, which checks fit what the change can
    reach (the session loads the testing skill the Skill triggers table names and runs only those while
-   it works; a side session runs the full gate on its branch before it reports, and you gate each
-   batch of parts once (step 5)), the model it runs on (passed as `model` to `start_session`: the skill's model rule covers
+   it works; before it reports, a side session runs the project's incremental gate where one exists
+   and its affected tests, lint and types where that refuses or none exists, never the full gate;
+   you gate each batch of parts once (step 5)), the model it runs on (passed as `model` to `start_session`: the skill's model rule covers
    sessions too, and a session without it inherits the strongest model), the parts it hands to a
    cheaper worker when its tasks mix risk, and that the session ends each turn with no ask and none
    while its own background run is going: it waits inside the turn and ends with a result or a
@@ -82,10 +83,11 @@ one full gate runs on the machine at a time.
    session mid-turn receives your message only when that turn ends:
    everything it must know goes in the brief, and a rule found mid-wave is repeated in the next
    brief and checked in each report. A build or review brief also names the part's floor hits: its
-   paths that match the project CLAUDE.md's `## Risk floor`. A side session saves its final report as a file in the
+   paths that match the project CLAUDE.md's `## Risk floor`, and any class of the tests rule's risk
+   floor the part touches; a review brief asks for correctness only. A side session saves its final report as a file in the
    scratch folder its brief names, opening with the STATUS line and the Summary, and ends with five
-   lines (head sha, its gate's exit line and counts, its `status.txt` path and the tree id its gate
-   printed, open questions, the file's path); read the
+   lines (head sha, its checks' exit lines and counts, the incremental gate's status path and tree id
+   when it ran one, open questions, the file's path); read the
    file's head (up to the first `##` after Summary), the whole file only when a decision needs it,
    and hand it to the reviewer by path. Every question and decision goes to you,
    never to the user. The brief says: send your result or question to the coordinator with
@@ -96,11 +98,11 @@ one full gate runs on the machine at a time.
    `.mcp.json`, `mcp` in `.claude/environments.json`) and name in the brief what the part may use.
 4. Check each result against evidence before relaying it. For a side session's branch the
    evidence is: the pushed head equals the reported sha, `git status` in its worktree is
-   clean, the exit line and counts of its own gate log, and its gate's tree id matching that head
-   (in Rigger `gate.py --verify <its status.txt>`; elsewhere compute `git rev-parse <checked sha>^{tree}`
-   yourself and compare it with the tree id its gate printed); plus a focused run of the one or
-   two tests that carry the task's main risk. A side session runs the full gate on its branch
-   before it reports; you gate each batch of parts once (step 5), never per branch: where
+   clean, the exit lines and counts of its own checks, and, when it ran an incremental gate, that gate's tree
+   id matching that head (in Rigger `gate.py --verify <its status.txt>`; elsewhere compute
+   `git rev-parse <checked sha>^{tree}` yourself and compare it with the tree id its gate printed);
+   plus a focused run of the one or two tests that carry the task's main risk. You gate each batch
+   of parts once (step 5), never per branch: where
    the project has a gate lock, your run blocks every building session. Run it on a detached
    snapshot of the pushed commit (fetch first), never in a side session's worktree, where its edits change the
    tree mid-run: the project's snapshot option where it has one (`--snapshot <ref>`), else
@@ -108,7 +110,7 @@ one full gate runs on the machine at a time.
    second failure on one step split the task or move it to a stronger model. A follow-up of a few
    lines for an idle session's files may go to the integrating session as its own commit when no
    other writer is active on those files. After the evidence check, call
-   `move <part> built --head <sha> --evidence '<its gate pass line>'`; after a review with no
+   `move <part> built --head <sha> --evidence '<its checks' exit lines>'`; after a review with no
    finding for the part, `move <part> reviewed --evidence '<review result>'`; a fix round sends it
    back with `move <part> started --evidence '<finding>'`; after its one fix round, a Critical or Important
    finding in the part's range stops the part for a re-plan, and it restarts only with

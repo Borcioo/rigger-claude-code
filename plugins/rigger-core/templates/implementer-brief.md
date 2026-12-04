@@ -51,10 +51,9 @@ only within the limit above and report a run you had to wait for.
 
 **Skills:** `<skill name>` per skill the task needs, with the step it covers; the `worker` and
 `reviewer` slots' agents load them themselves, the `implementer` slot's agent gets none.
-**Browser:** which one, or none. **Risk:** low / full, as the tests rule defines it (rigor follows risk, check by
-check). With full, list the
+**Browser:** which one, or none. **Risk:** low / full (full = on the tests rule's risk floor). With full, list the
 checks that get a mutation per branch, table row, stage and wiring (`<capability and ownership rules, validation, visibility, ...>`)
-and those capped at 5 (`<shared infrastructure, migrations>`); the rest of the change is low. For
+and the other floor checks, capped at 5 (`<migrations, project floor paths>`); the rest of the change is low. For
 the `implementer` slot's agent, pass both groups as RISK.
 
 **Pitfalls**

@@ -4,6 +4,11 @@ Claude Code plugin marketplace (`rigger`). Everything under `plugins/` ships to 
 (macOS, Linux, Windows): no absolute paths, no personal or company names. How to test and propose a
 change: `CONTRIBUTING.md`.
 
+## Rule changes
+
+A pull request that changes `plugins/*/rules/` names in its body the repeated incidents, or the one
+severe incident (security, data loss, money, production down), that the change answers.
+
 ## Risk floor
 
 A change to a path below is full risk (every branch, row and stage gets a red run; the review

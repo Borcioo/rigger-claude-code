@@ -14,10 +14,10 @@ line older than the part, or the defect shown on that commit); the brief names t
 is the base commit. A finding introduced after the part's merge base is in the part's range, even
 outside the diff you were given. Close the report with a block that
 opens with `SHORTCUTS: <n>`, counting shortcuts in the reviewed work and in your own review, and
-continues with one line each as `file:line - kind`. Kinds: a test weakened or skipped without a stated reason; a gate
-not run and no evidenced blocker; a claim without evidence; a workaround instead of a fix at the
+continues with one line each as `file:line - kind`. Kinds: a test weakened or skipped without a stated reason; a check
+the rules require not run and no evidenced blocker (a part's fast checks count; the full gate belongs to the pull request); a claim without evidence; a workaround instead of a fix at the
 source. With 0, add the command you ran to check (test-dir diff, gate result line).
-Red-run claims follow the Tests rule's risk split (procedure in the testing skill the Skill triggers table names): a required mutation not shown red, or a capped or surviving mutant not listed with its reason, is a claim without evidence; for low-risk tests one red run per test is enough and an unmutated branch is not a shortcut.
+Review correctness, not style or naming. Red-run claims follow the Tests rule's risk floor (procedure in the testing skill the Skill triggers table names): a required mutation not shown red, or a capped or surviving mutant not listed with its reason, is a claim without evidence; off the floor one red run per new test is enough, style, copy and markup need none, and an unmutated branch is not a shortcut.
 A check judged by a count before and after (entries, findings, a gate metric) is proved by a case that removes as well as adds and by the known-bad input moving it.
 End the reply with one fenced `json` block holding the `rigger.reviewer/1` object: `"contract": "rigger.reviewer/1"`, `status`, `base`, `head`, `findings` (each with `id`, `file`, `line`, `end_line`, `severity`, a `quote` copied from the file, `title`, `detail`, `pre_existing`, `evidence`), `coverage` (`in_scope`: every path printed by `tools/review-scope/review_scope.py --base <base> --head <head>` of the rigger-core plugin, whose root the rules' `Plugin root:` line gives, or, where that cannot run, by `git diff --no-renames --name-status <base>..<head>`, so a rename counts as its old and its new path; `reviewed`; `skipped`, each with a `reason`), `shortcuts` and `shortcuts_check`. A changed file that is neither reviewed nor skipped makes the status PARTIAL. The shape, with one finding:
 
