@@ -6,7 +6,9 @@ Usage: python -I scripts/run_tests.py [--no-claude] [--min-files N] [--jobs N] [
 
 Discovers tests/test_*.py, plugins/*/tests/test_*.py and plugins/*/tools/*/tests/test_*.py and
 runs each as `<python> -I -X utf8 <file>` from the repo root, in an environment without CLAUDE_*
-and HARNESS_* variables and without RIGGER_MODULE_DIRS (a test that needs it sets it itself). A
+and HARNESS_* variables and without RIGGER_MODULE_DIRS (a test that needs it sets it itself), except
+CLAUDE_CONFIG_DIR, an empty scratch folder of its own, and CLAUDE_CODE_SESSION_ID, a fresh id: code that
+falls back to `~/.claude` never reaches the real config, whose state files drive live sessions' hooks. A
 file passes only when it exits 0, prints a test summary (unittest's "Ran N tests", or a custom
 runner's last "#" line with "N passed") and that summary reports no failure (a custom runner's "M
 failed" on the same line). A custom runner's "#" line with
@@ -78,6 +80,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Dict, FrozenSet, List, Optional, Set, Tuple
@@ -326,6 +329,15 @@ def time_limit(path, root):
         return TIMEOUT
 
 
+@contextlib.contextmanager
+def scratch_removed(folder):
+    """Remove `folder` on the way out; a file a survivor still holds open stays behind in the temp folder."""
+    try:
+        yield
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def run_file(path, env, root=ROOT, timeout=None):
     if timeout is None:
         timeout = time_limit(path, root)
@@ -339,8 +351,10 @@ def run_file(path, env, root=ROOT, timeout=None):
         command = [sys.executable, "-I", "-X", "utf8", str(path)]
     judge = evaluate_ps1 if is_ps1 else evaluate
     started = time.perf_counter()
+    scratch = tempfile.mkdtemp(prefix="rigger-test-config-")
+    env = dict(env, CLAUDE_CONFIG_DIR=scratch, CLAUDE_CODE_SESSION_ID=str(uuid.uuid4()))
     # A file, not a pipe: a grandchild holding a pipe open would outlast the timeout.
-    with tempfile.TemporaryFile() as log:
+    with tempfile.TemporaryFile() as log, scratch_removed(scratch):
         proc = subprocess.Popen(
             command,
             cwd=str(root),
