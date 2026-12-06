@@ -92,13 +92,15 @@ class ManifestTests(unittest.TestCase):
                 self.assertEqual(entry["description"], data["description"])
 
     def test_each_plugin_declares_its_license_and_home(self):
+        # rigger-wp ships upstream WordPress skills under their own GPL-2.0-or-later licence.
+        LICENSES = {"rigger-wp": "MIT AND GPL-2.0-or-later"}
         home = "https://github.com/Borcioo/rigger-claude-code"
         for entry in load_json(MARKETPLACE)["plugins"]:
             with self.subTest(plugin=entry["name"]):
                 data = load_json(ROOT / entry["source"] / ".claude-plugin" / "plugin.json")
                 self.assertEqual(
                     (data.get("license"), data.get("homepage"), data.get("repository")),
-                    ("GPL-3.0-or-later", home, home),
+                    (LICENSES.get(entry["name"], "MIT"), home, home),
                 )
 
     def test_no_version_anywhere(self):

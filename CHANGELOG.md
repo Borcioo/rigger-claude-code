@@ -7,6 +7,9 @@ format. Releases are tagged `v<version>`.
 
 ### Changed
 
+- License: Rigger is now MIT-licensed (was GPL-3.0-or-later). The vendored upstream WordPress
+  skills in rigger-wp keep their GPL-2.0-or-later licence.
+
 - rigger-rules, rigger-core, rigger-testing: CSS and layout get no unit test and no red run; a
   visual check proves them. The Tests rule's "one red run per test" had led agents to break CSS on
   purpose to red-run tests that asserted CSS rule text.

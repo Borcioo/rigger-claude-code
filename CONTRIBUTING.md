@@ -204,5 +204,5 @@ checked it: the commands you ran and their last lines. A user-visible change add
 
 ## License
 
-By contributing you agree that your contribution is licensed under the GNU General Public License
-v3.0 or later, the license of this repository (`LICENSE`).
+By contributing you agree that your contribution is licensed under the MIT License,
+the license of this repository (`LICENSE`).
