@@ -988,7 +988,8 @@ class EnvProbe(unittest.TestCase):
     def test_env(self):
         keys = sorted(k for k in os.environ if k.upper().startswith(("CLAUDE_", "HARNESS_")))
         out = Path(__file__).resolve().parent.parent / "env.json"
-        out.write_text(json.dumps({"keys": keys, "cwd": os.getcwd(), "isolated": sys.flags.isolated}))
+        out.write_text(json.dumps({"keys": keys, "cwd": os.getcwd(), "isolated": sys.flags.isolated,
+                                   "config": os.environ.get("CLAUDE_CONFIG_DIR")}))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
@@ -1216,13 +1217,16 @@ class RunTestsMainTests(unittest.TestCase):
         )
 
     def test_child_env_drops_claude_and_harness_vars(self):
+        """Only a scratch config dir and a session id of the run's own reach the child, never the caller's."""
         self.set_env("CLAUDE_PROBE_VAR", "1")
         self.set_env("HARNESS_PROBE_VAR", "1")
+        self.set_env("CLAUDE_CONFIG_DIR", str(self.root / "real-config"))
         write_text(self.root / "tests" / "test_env.py", ENV_PROBE)
         code, output = self.main("--min-files", "1")
         self.assertEqual(code, 0, output)
         seen = json.loads((self.root / "env.json").read_text(encoding="utf-8"))
-        self.assertEqual(seen["keys"], [])
+        self.assertEqual(seen["keys"], ["CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"])
+        self.assertNotEqual(seen["config"], str(self.root / "real-config"))
         self.assertEqual(seen["isolated"], 1)
         self.assertEqual(Path(seen["cwd"]).resolve(), self.root.resolve())
         self.assertIn("# files 1, tests 1, failed 0, skipped 0", output)
@@ -1233,7 +1237,7 @@ class RunTestsMainTests(unittest.TestCase):
         code, output = self.main("--min-files", "1", "--no-claude")
         self.assertEqual(code, 0, output)
         seen = json.loads((self.root / "env.json").read_text(encoding="utf-8"))
-        self.assertEqual(seen["keys"], ["HARNESS_NO_CLAUDE"])
+        self.assertEqual(seen["keys"], ["CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR", "HARNESS_NO_CLAUDE"])
 
     def test_timeout_is_failure(self):
         write_text(self.root / "tests" / "test_sleep.py", SLEEPER)
