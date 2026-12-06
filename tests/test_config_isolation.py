@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -93,8 +94,11 @@ class ConfigIsolationTests(unittest.TestCase):
         procs = [subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(ROOT / name)], cwd=str(ROOT), env=self.env,
                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                  for name in GUARD_TESTS]
+        for proc in procs:   # cleanups run last-in first: each child is killed before the fake home goes
+            self.addCleanup(proc.kill)
+        deadline = time.monotonic() + 100   # inside run_tests' TIMEOUT of 120 s for this file
         for name, proc in zip(GUARD_TESTS, procs):
-            output = proc.communicate(timeout=110)[0].decode("utf-8", "replace")
+            output = proc.communicate(timeout=max(1.0, deadline - time.monotonic()))[0].decode("utf-8", "replace")
             self.assertTrue(run_tests.evaluate(proc.returncode, output)["ok"], name + "\n" + output[-2000:])
         self.assertEqual(snapshot(self.config), self.before)
 
