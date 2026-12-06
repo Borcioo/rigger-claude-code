@@ -1,7 +1,7 @@
 # Proof ledger: red runs that expire (experiment)
 
-Status: design, 2026-12-06. The maintainer delegated the choices; every choice below is the author's
-call, to be confirmed by the history replay (step 0 of the experiment).
+Status: stopped at step 0, 2026-12-06 (see "Result of step 0"). The maintainer delegated the choices;
+every choice below is the author's call.
 
 ## Intent
 
@@ -100,6 +100,26 @@ Decision rule: keep and enforce (`--strict` in the gate, the tool on the risk fl
 user projects) only if replay or CI found real losses of coverage (a `not red`, or a `mutation gone`
 that hid one) and a refresh costs under a minute. Refreshes that merely succeed prove nothing. If the
 replay finds no real loss, stop at step 0 and record why in this file.
+
+## Result of step 0 (2026-12-06): stop
+
+The history replay found no real loss of coverage, so the tool is not built.
+
+- Six rows on risk-floor checks (coord_state `merged` OK, weak-test guard reason length, review-scope
+  lockfile skip, slot-check skipped tests, sweep personal e-mail, side-session guard deny), each one
+  literal mutation that flips the decision.
+- 33 replays at every later commit that touched the covered files: all red. The only event was a
+  mutation that matched twice after a later commit copied the same line (49602ea); a longer find text
+  was red at every commit. Pre-existence cases (the rule not written yet) were read and excluded.
+- Known-answer controls on main gave the expected labels (red, not red, gone, failed clean run).
+- A refresh costs 2–24 s per row (one outlier 190 s on an old, unsplit test file), so cost was not the
+  problem; value was.
+- Limits: the whole history is 71 commits, each row saw 2–8 touching commits, five of six mutations
+  were chosen on today's code, and each is a gross flip. A ledger may still pay off later, with a
+  longer history or subtler mutations; rerun this replay before reopening the design.
+
+Taken from the replay into future work: a refresh needs a "count changed" outcome apart from "gone";
+rows must cover imported modules too, not only the code and its test file.
 
 ## Approaches considered
 
