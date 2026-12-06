@@ -26,3 +26,5 @@ fills rigger-core's `shell-guard` slot and fails closed (`failure_mode: closed`)
 - A gate started through a script host other than pwsh (`python -I scripts/gate.py | head`) is not matched by
   `gate-truncated-pipeline`.
 - Bumping the pin: "Updating shellwise" in `CONTRIBUTING.md`.
+- Licence: the downloaded shellwise binary keeps its own GPL-3.0 licence (its repository's `LICENSE`);
+  this plugin's files, `shellwise.toml` included, are MIT like the rest of Rigger.

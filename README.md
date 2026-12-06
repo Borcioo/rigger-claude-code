@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/Borcioo/rigger-claude-code/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Borcioo/rigger-claude-code"></a>
   <a href="https://github.com/Borcioo/rigger-claude-code/actions/workflows/test.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Borcioo/rigger-claude-code/test.yml?label=tests"></a>
-  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/github/license/Borcioo/rigger-claude-code"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/Borcioo/rigger-claude-code"></a>
   <a href="https://github.com/Borcioo/rigger-claude-code/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/Borcioo/rigger-claude-code?style=flat"></a>
   <a href="https://borcioo.github.io/rigger-claude-code/"><img alt="Website" src="https://img.shields.io/badge/docs-website-blue"></a>
 </p>
@@ -304,7 +304,7 @@ when something fails.
 
 ## Contributing and license
 
-See `CONTRIBUTING.md` for the test gate and how to propose a change. Rigger is licensed under the
-GNU General Public License v3.0 or later (`LICENSE`). The skills under
+See `CONTRIBUTING.md` for the test gate and how to propose a change. Rigger is licensed under the MIT
+License (`LICENSE`). The skills under
 `plugins/rigger-wp/skills/wordpress-router/references/skills/` are upstream copies, shipped
-unchanged; their origin is in `plugins/rigger-wp/skills/wordpress-router/references/UPSTREAM.md`.
+unchanged under their own licence (GPL-2.0-or-later); their origin is in `plugins/rigger-wp/skills/wordpress-router/references/UPSTREAM.md`.

@@ -1,7 +1,7 @@
 {
   "name": "rigger-talk",
   "description": "Reply-format rules for the main session: language, length and report order",
-  "license": "GPL-3.0-or-later",
+  "license": "MIT",
   "homepage": "https://github.com/Borcioo/rigger-claude-code",
   "repository": "https://github.com/Borcioo/rigger-claude-code",
   "author": {
