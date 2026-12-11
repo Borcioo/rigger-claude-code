@@ -168,6 +168,129 @@ def restore_rows(folder):
           (0, [back + ".log.md", back + ".md", back + ".restored"]))
 
 
+NO_ID = object()
+
+
+class Session:
+    """A fresh config root and session id per check, so no record of another check leaks in. The record is
+    `<config>/state/<sid>.context-guard.json`; `record` pre-writes it (a dict as JSON, a string as given)."""
+    count = 0
+
+    def __init__(self, folder, record=None, sid=None):
+        Session.count += 1
+        self.root = os.path.join(folder, "rec-%02d" % Session.count)
+        self.config = os.path.join(self.root, "config")
+        self.state = os.path.join(self.config, "state")
+        os.makedirs(self.state)
+        self.sid = "cccccccc-0000-4000-8000-%012d" % Session.count if sid is None else sid
+        self.record = os.path.join(self.state, "%s.context-guard.json" % self.sid)
+        self.runs = 0
+        if record is not None:
+            with open(self.record, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(record if isinstance(record, str) else json.dumps(record))
+
+    def printed(self, tokens, *args, lines=None, sid=None):
+        """True / False for a reminder at `tokens`, or what went wrong (exit code, stderr, other output)."""
+        self.runs += 1
+        transcript = write(self.root, "t%02d.jsonl" % self.runs,
+                           lines or [user("hi"), assistant("m%d" % self.runs, tokens - 3)])
+        event = {"hook_event_name": "UserPromptSubmit", "transcript_path": transcript}
+        sid = self.sid if sid is None else sid
+        if sid is not NO_ID:
+            event["session_id"] = sid
+        proc = subprocess.run([sys.executable, "-I", "-S", SCRIPT, *args], input=json.dumps(event).encode("utf-8"),
+                              capture_output=True, timeout=30, cwd=self.root,
+                              env=base_env(CLAUDE_CONFIG_DIR=self.config))
+        out, err = proc.stdout.decode("utf-8"), proc.stderr.decode("utf-8")
+        if proc.returncode != 0 or err:
+            return f"exit {proc.returncode} stderr {err!r}"
+        if not out:
+            return False
+        text = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        return True if text.startswith("Context is at %dk tokens. " % (tokens // 1000)) else text
+
+    def stored(self):
+        """The record as (band, blocked), None when absent, or its raw text when it is not that shape."""
+        try:
+            with open(self.record, encoding="utf-8") as fh:
+                raw = fh.read()
+        except FileNotFoundError:
+            return None
+        try:
+            data = json.loads(raw)
+            return data["band"], data["blocked"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            return raw if len(raw) < 40 else raw[:12] + "..."
+
+    def records_anywhere(self):
+        """Every *.context-guard.json under this check's root (state folder, its parents, the cwd)."""
+        return sorted(os.path.relpath(os.path.join(top, name), self.root) for top, _, files in os.walk(self.root)
+                      for name in files if name.endswith(".context-guard.json"))
+
+
+def record_rows(folder):
+    """Once per 100k band from 200k to 400k, every prompt from 400k and while compaction waits (`blocked`)."""
+    s = Session(folder)
+    check("below_threshold_is_silent_and_writes_no_record", (s.printed(150_000), s.stored()), (False, None))
+    s = Session(folder)
+    check("first_crossing_prints_and_records_band_1", (s.printed(250_000), s.stored()), (True, (1, False)))
+    s = Session(folder, {"band": 1, "blocked": False})
+    check("same_band_from_an_earlier_process_is_silent", (s.printed(260_000), s.stored()), (False, (1, False)))
+    s = Session(folder, {"band": 1, "blocked": False})
+    check("next_band_prints", (s.printed(320_000), s.stored()), (True, (2, False)))
+    s = Session(folder, {"band": 1, "blocked": True})
+    check("band_crossing_keeps_stored_blocked", (s.printed(320_000), s.stored()), (True, (2, True)))
+    s = Session(folder, {"band": 3, "blocked": False})
+    after_compaction = s.printed(0, lines=[user("hi"), assistant("m1", 950_000), boundary(), user("summary")])
+    check("boundary_resets_and_the_next_crossing_prints",
+          (after_compaction, s.stored(), s.printed(250_000), s.stored()), (False, (0, False), True, (1, False)))
+    s = Session(folder, {"band": 1, "blocked": True})
+    check("blocked_prints_at_the_same_band_every_prompt",
+          (s.printed(260_000), s.printed(260_000), s.stored()), (True, True, (1, True)))
+    s = Session(folder, {"band": 3, "blocked": True})
+    check("blocked_keeps_the_higher_stored_band", (s.printed(250_000), s.stored()), (True, (3, True)))
+    # each wrong shape reads as no record: the reminder prints and the record is rewritten as (band, False);
+    # the negative band carries blocked: true so that accepting it would keep blocked
+    for raw in ("[]", '{"band": "2", "blocked": false}', '{"band": -1, "blocked": true}',
+                '{"band": 1, "blocked": "yes"}', '{"band": true, "blocked": false}', '{"band": 1}', "{", "",
+                "[" * 200_000):
+        s = Session(folder, raw)
+        check(f"malformed_record_prints {raw if len(raw) < 40 else raw[:12] + '...'!r}", (s.printed(250_000), s.stored()), (True, (1, False)))
+    # the context shrank without a compaction (PostCompact did not run): the lower band is a fresh start
+    s = Session(folder, {"band": 3, "blocked": False})
+    check("a_lower_band_than_stored_prints_and_records_it",
+          (s.printed(250_000), s.stored(), s.printed(260_000), s.printed(320_000)), (True, (1, False), False, True))
+    s = Session(folder)
+    os.makedirs(s.record)
+    check("unwritable_record_prints_every_prompt (a folder where the record goes)",
+          (s.printed(250_000), s.printed(260_000), os.listdir(s.record)), (True, True, []))
+    s = Session(folder)
+    check("no_session_id_prints_every_prompt",
+          (s.printed(250_000, sid=NO_ID), s.printed(260_000, sid=NO_ID), s.records_anywhere()), (True, True, []))
+    for bad in ("../../x", "a b", "x" * 129):
+        s = Session(folder, sid=bad)
+        check(f"invalid_session_id_writes_no_record {bad[:12]!r}",
+              (s.printed(250_000), s.printed(260_000), s.records_anywhere()), (True, True, []))
+    s = Session(folder, {"band": 1, "blocked": False})
+    check("step_option_sets_the_bands: --step 50000 makes 260k band 2",
+          (s.printed(260_000, "--step", "50000"), s.stored()), (True, (2, False)))
+    for value in ("0", "x"):
+        s = Session(folder, {"band": 1, "blocked": False})
+        check(f"step_option_sets_the_bands: --step {value} behaves as 100k (silent at 260k, prints at 320k)",
+              (s.printed(260_000, "--step", value), s.printed(320_000, "--step", value)), (False, True))
+    s = Session(folder, {"band": 3, "blocked": False})
+    check("every_prompt_from_every_from", (s.printed(410_000), s.printed(420_000), s.stored()),
+          (True, True, (3, False)))
+    s = Session(folder, {"band": 2, "blocked": False})
+    check("every_from_option: --every-from 300000",
+          (s.printed(320_000, "--every-from", "300000"), s.printed(320_000, "--every-from", "300000")), (True, True))
+    s = Session(folder, {"band": 2, "blocked": False})
+    check("every_from_option: --every-from x behaves as 400k", s.printed(320_000, "--every-from", "x"), False)
+    s = Session(folder, {"band": 1, "blocked": False})
+    check("every_from_below_threshold_is_every_prompt",
+          (s.printed(250_000, "--every-from", "100000"), s.printed(250_000, "--every-from", "100000")), (True, True))
+
+
 def main():
     global CONFIG
     folder = tempfile.mkdtemp(prefix="ctx-guard-")
@@ -237,13 +360,18 @@ def main():
         check("CLAUDE_CONFIG_DIR moves the fallback path too",
               f"state file {os.path.join(config, 'state', '<CLAUDE_CODE_SESSION_ID>.md')} current:" in
               (full_reminder(over, session_id="a b", env=env_cfg) or ""), True)
-        env_empty = base_env(USERPROFILE=home, HOME=home, CLAUDE_CONFIG_DIR="")
+        # its own session and home: the record of the check above says band 1 for `sid`
+        home_empty = os.path.join(folder, "home-empty")
+        sid_empty = "0f4e2c1a-77b2-4c1e-9d3a-5b6c7d8e9f02"
+        env_empty = base_env(USERPROFILE=home_empty, HOME=home_empty, CLAUDE_CONFIG_DIR="")
         check("an empty CLAUDE_CONFIG_DIR means ~/.claude",
-              f"state file {state} current:" in (full_reminder(over, session_id=sid, env=env_empty) or ""), True)
+              f"state file {os.path.join(home_empty, '.claude', 'state', sid_empty + '.md')} current:" in
+              (full_reminder(over, session_id=sid_empty, env=env_empty) or ""), True)
         elsewhere = os.path.join(folder, "other-cwd")
         os.makedirs(elsewhere)
         check("runs under python -I from another cwd", reminder(over, cwd=elsewhere), "Context is at 250k tokens")
         check("the reminder never mentions handing off", "hand" in (full_reminder(over) or "hand").lower(), False)
+        record_rows(folder)
         restore_rows(folder)
     finally:
         shutil.rmtree(folder)

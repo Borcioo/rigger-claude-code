@@ -33,6 +33,11 @@ format. Releases are tagged `v<version>`.
   only the session lessons that bear on its task.
 - rigger-core: delegating a read to a subagent is advised only for a large dump, a survey of an
   unfamiliar repo or several surveys at once; a few files or one search are read directly.
+- rigger-core: the context reminder prints once per 100k band from 200k to 400k (`--step`,
+  `--every-from`) and again when the context drops to a lower band without a compaction, then on
+  every prompt from 400k and on every prompt while `pre` holds back an
+  automatic compaction; it keeps `<sid>.context-guard.json` in the state folder, and any record
+  error prints as before.
 
 ## [0.10.0] - 2026-12-03
 

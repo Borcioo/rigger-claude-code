@@ -72,7 +72,8 @@ LOG_MAX, LOG_KEEP = 50 * 1024, 25 * 1024
 GH_CALL, GH_RUN = 3.0, 5.0
 SHARED = {"compact-guard.log", "pr-cache.json", ".clean.lock", "archive"}
 STAMP = "restored"
-SUFFIXES = ("md", "log.md", "parts.json", "summary.md", "side-guard.json", "turn-guard.json", STAMP)
+SUFFIXES = ("md", "log.md", "parts.json", "summary.md", "side-guard.json", "turn-guard.json", "context-guard.json",
+            STAMP)
 FINDINGS_SHOWN = 5
 ISO = re.compile(r"(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d)(?:\.\d+)?)?(Z|[+-]\d\d:?\d\d)?")
 

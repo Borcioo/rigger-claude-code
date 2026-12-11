@@ -4,6 +4,7 @@ event JSON on stdin, a temporary --state-dir.
 python -I test_compact_guard.py
 """
 import datetime
+import io
 import json
 import os
 import re
@@ -807,6 +808,132 @@ def race_checks(root):
     check("race: the writers overlapped (a run without overlap proves nothing)", switches >= total / 4, True)
 
 
+RECORD = SID + ".context-guard.json"
+CONTEXT_GUARD = os.path.join(os.path.dirname(HERE), "context_guard.py")
+
+
+def put_record(case, band, blocked):
+    write_bytes(os.path.join(case.state_dir, RECORD), json.dumps({"band": band, "blocked": blocked}).encode("utf-8"))
+
+
+def stored(case):
+    """The record as (band, blocked), None when absent, or its raw bytes when it is not that shape."""
+    path = os.path.join(case.state_dir, RECORD)
+    if not os.path.exists(path):
+        return None
+    raw = read_bytes(path)
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        return data["band"], data["blocked"]
+    except (ValueError, KeyError, TypeError):
+        return raw
+
+
+def stray_records(root):
+    """*.context-guard.json files under `root` that do not belong to SID."""
+    return sorted(os.path.join(top, name) for top, _, files in os.walk(root) for name in files
+                  if name.endswith(".context-guard.json") and name != RECORD)
+
+
+def record_checks(root):
+    """`pre` sets `blocked` in the context reminder's record after it printed a block; `post` resets the record."""
+    stale = fresh(520_000)
+    stale[-1] = line(END_TURN, 520_000, timestamp="yesterday")
+    for reason, lines, state in (("unsafe", fresh(), FALSE), ("coordinator", fresh(520_000), coordinator_state()),
+                                 ("coordinator-stale", stale, coordinator_state(safe="true")),
+                                 ("coordinator-bad-state", fresh(520_000), coordinator_state(safe="later"))):
+        case = Case(root, lines, state=state)
+        put_record(case, 2, False)
+        check(f"pre_block_sets_blocked ({reason})", (case.pre(), stored(case)), ((0, "block", reason), (2, True)))
+    for reason, lines, state in (("safe", fresh(), TRUE), ("hard-cap", fresh(450_000), FALSE),
+                                 ("idle", fresh(minutes_ago=46), FALSE), ("no-state", fresh(), None)):
+        case = Case(root, lines, state=state)
+        put_record(case, 2, False)
+        check(f"pre_allow_leaves_record ({reason})", (case.pre(), stored(case)), ((0, "allow", reason), (2, False)))
+    case = Case(root, fresh(), state=None)
+    check("pre_allow_leaves_record (no-state, no record): none is written", (case.pre(), stored(case)),
+          ((0, "allow", "no-state"), None))
+
+    case = Case(root, fresh())
+    os.makedirs(os.path.join(case.state_dir, RECORD))
+    code, out, err = case.run("pre", case.event())
+    try:
+        with open(case.log, encoding="utf-8") as fh:
+            logged = fh.read().splitlines()
+    except OSError:
+        logged = []
+    check("pre_blocks_when_flag_write_fails (a folder where the record goes)",
+          (code, json.loads(out).get("decision") if out else out, err,
+           [entry.split(" ", 1)[1] for entry in logged if entry.endswith(" block unsafe")]),
+          (0, "block", "", [SID + " 260000 block unsafe"]))
+
+    case = Case(root, fresh())
+    saved_path, saved_in, saved_out = list(sys.path), sys.stdin, sys.stdout
+    captured, escaped = io.StringIO(), None
+    guard = original = None
+    try:
+        sys.path.insert(0, os.path.dirname(HERE))
+        import compact_guard
+        import context_guard as guard
+        original = guard.write_record
+
+        def raising(*args, **kwargs):
+            raise TypeError("flag write raised")
+
+        guard.write_record = raising
+        sys.stdin = io.TextIOWrapper(io.BytesIO(json.dumps(case.event()).encode("utf-8")), encoding="utf-8")
+        sys.stdout = captured
+        try:
+            compact_guard.main(["pre", "--state-dir", case.state_dir])
+        except Exception as exc:   # the script's own catch-all exits 0 here
+            escaped = type(exc).__name__
+    finally:
+        sys.path[:], sys.stdin, sys.stdout = saved_path, saved_in, saved_out
+        if guard is not None and original is not None:
+            guard.write_record = original
+    try:
+        decision = json.loads(captured.getvalue()).get("decision")
+    except ValueError:
+        decision = captured.getvalue()
+    check("pre_blocks_when_flag_write_raises (TypeError in write_record)", (decision, escaped in (None, "TypeError")),
+          ("block", True))
+
+    case = Case(root, fresh())
+    check("pre_with_invalid_session_id_writes_no_record",
+          (case.pre(session_id="../../x")[:2], stray_records(root)), ((0, "allow"), []))
+
+    case = Case(root, fresh(), state=TRUE)
+    put_record(case, 3, True)
+    case.run("post", {"session_id": SID, "trigger": "auto", "compact_summary": "s"})
+    check("post_resets_record", stored(case), (0, False))
+    case = Case(root, fresh(), state=TRUE)
+    put_record(case, 3, True)
+    os.chmod(case.state, stat.S_IREAD)
+    try:
+        result = case.run("post", {"session_id": SID, "trigger": "auto", "compact_summary": "kept\n"})[:2]
+        check("post_resets_record_when_reset_raises (a read-only state file)",
+              (result, read_bytes(case.state), stored(case)), ((0, ""), TRUE.encode(), (0, False)))
+    finally:
+        os.chmod(case.state, stat.S_IREAD | stat.S_IWRITE)
+
+    # the shipped hooks pass no --state-dir: pre and the reminder meet in <config>/state
+    config = os.path.join(root, "record-config")
+    case = Case(root, fresh())
+    state_dir = os.path.join(config, "state")
+    write_bytes(os.path.join(state_dir, SID + ".md"), FALSE.encode("utf-8"))
+    write_bytes(os.path.join(state_dir, RECORD), json.dumps({"band": 1, "blocked": False}).encode("utf-8"))
+    env = base_env(CLAUDE_CONFIG_DIR=config)
+    blocked = subprocess.run([sys.executable, "-I", "-S", SCRIPT, "pre"], input=json.dumps(case.event()).encode(),
+                             capture_output=True, timeout=30, env=env).stdout.decode("utf-8")
+    prompt = json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": SID,
+                         "transcript_path": case.transcript}).encode("utf-8")
+    reminded = subprocess.run([sys.executable, "-I", "-S", CONTEXT_GUARD], input=prompt, capture_output=True,
+                              timeout=30, env=env).stdout.decode("utf-8")
+    check("a block from pre makes the reminder print at the band it already announced",
+          (json.loads(blocked).get("decision") if blocked else blocked,
+           "Context is at 260k tokens" in reminded), ("block", True))
+
+
 def main():
     global CONFIG
     root = tempfile.mkdtemp(prefix="compact-guard-")
@@ -819,6 +946,7 @@ def main():
         start_checks(root)
         config_checks(root)
         race_checks(root)
+        record_checks(root)
         case = Case(root, fresh(), state=TRUE)
         check("an unknown command: nothing, exit 0",
               case.run("other", {"session_id": SID, "source": "compact", "trigger": "auto"})[:2], (0, ""))
