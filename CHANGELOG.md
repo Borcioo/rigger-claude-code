@@ -25,6 +25,9 @@ format. Releases are tagged `v<version>`.
 - rigger-platform: the "script over ~10 lines" bullet no longer prints twice on Windows; it stays in
   the always-printed defect rules and lives in the `windows-dev-env` skill (200 B fewer per Windows
   start and subagent spawn).
+- rigger-rules: the request for a screenshot and one question after the hands-on check moves from
+  `verify.md` to `verify-main.md`, so subagents (115 B fewer) no longer print it. Anyone who lists
+  `verify-main.md` in `HARNESS_RULES_DROP` now also drops the screenshot request.
 
 ## [0.10.0] - 2026-12-03
 

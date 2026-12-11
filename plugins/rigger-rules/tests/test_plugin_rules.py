@@ -549,6 +549,18 @@ class PlansRuleTests(unittest.TestCase):
         self.assertIn("Compare each visible change with its reference", text)
         self.assertIn("Once per pull request (per task without one) do a short hands-on check", text)
 
+    def test_only_the_main_session_is_asked_for_a_screenshot(self):
+        ask = "send me a screenshot and one short question"
+        self.assertIn(ask, " ".join(assembled().whole("main").decode("utf-8").split()))
+        sub = " ".join(assembled().whole("subagent").decode("utf-8").split())
+        self.assertNotIn(ask, sub)
+        self.assertIn("Compare each visible change with its reference", sub)
+        self.assertIn("do a short hands-on check", sub)
+
+    def test_dropping_verify_main_drops_the_screenshot_request(self):
+        found = Assembled(HARNESS_RULES_DROP="verify-main.md")
+        self.assertNotIn("send me a screenshot", " ".join(found.whole("main").decode("utf-8").split()))
+
     def test_plan_and_task_reviews_follow_the_risk_floor(self):
         text = self.flat("plans-main.md")
         self.assertIn("or touching the risk floor (Tests rule)", text)
