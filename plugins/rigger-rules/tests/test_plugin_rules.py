@@ -30,7 +30,7 @@ SHELL_LINE = "**the PowerShell tool is the default shell**"
 TABLE_HEADER = "| Before | Skill |\n|---|---|\n"
 # Every session loads these sections: they may be rewritten, never grown. Lower the ceiling when they shrink.
 # The sum is the rendered general layer with module options at their defaults (D20).
-RULES_CEILING_BYTES = 27200
+RULES_CEILING_BYTES = 25600
 SLOTS_CEILING_BYTES = 1200
 SLOTS_ID = "slots.slots"
 RULES_MIN_FILES = 18
@@ -548,6 +548,18 @@ class PlansRuleTests(unittest.TestCase):
         text = self.flat("verify.md")
         self.assertIn("Compare each visible change with its reference", text)
         self.assertIn("Once per pull request (per task without one) do a short hands-on check", text)
+
+    def test_only_the_main_session_is_asked_for_a_screenshot(self):
+        ask = "send me a screenshot and one short question"
+        self.assertIn(ask, " ".join(assembled().whole("main").decode("utf-8").split()))
+        sub = " ".join(assembled().whole("subagent").decode("utf-8").split())
+        self.assertNotIn(ask, sub)
+        self.assertIn("Compare each visible change with its reference", sub)
+        self.assertIn("do a short hands-on check", sub)
+
+    def test_dropping_verify_main_drops_the_screenshot_request(self):
+        found = Assembled(HARNESS_RULES_DROP="verify-main.md")
+        self.assertNotIn("send me a screenshot", " ".join(found.whole("main").decode("utf-8").split()))
 
     def test_plan_and_task_reviews_follow_the_risk_floor(self):
         text = self.flat("plans-main.md")

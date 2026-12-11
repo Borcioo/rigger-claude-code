@@ -5,8 +5,10 @@ state file after it.
          the context is below the floor, at the hard cap, or the session has been idle 45 min.
          A state file with `coordinator: true` allows on `safe_to_compact: true` (file not older than
          30 min before the last request) and otherwise blocks until the coordinator cap: no idle rule.
+         After printing a block it sets `blocked` in context_guard.py's record, so the reminder
+         prints on every prompt while compaction waits; a failed write is logged and changes nothing.
   post   PostCompact: saves the summary next to the state file and resets it to
-         `safe_to_compact: false`.
+         `safe_to_compact: false`; an existing context_guard.py record is reset to band 0.
   start  SessionStart (matcher compact): adds the state file to the context, its `Next step` and
          `Keep verbatim` sections first; a file too long for the context is cut and its first line says so.
 
@@ -224,6 +226,14 @@ def pre(event, opts, guard, state_dir):
     _log(state_dir, sid if state else "-", tokens, "block" if block else "allow", reason)
     if block:
         sys.stdout.write(json.dumps({"decision": "block", "reason": block}))
+        sys.stdout.flush()   # matters only if the flag write below hangs until the hook timeout
+        # only after the block is out: no failure of the flag write can turn it into an allow
+        try:
+            record = guard.record_path(state_dir, sid)
+            if record is not None and not guard.write_record(record, guard.read_record(record)[0], True):
+                raise OSError(record)
+        except Exception:
+            _log(state_dir, sid, tokens, "note", "flag-not-written")
 
 
 def post(event, guard, state_dir):
@@ -239,7 +249,12 @@ def post(event, guard, state_dir):
                           (head + summary + ("" if summary.endswith("\n") else "\n")).encode("utf-8"))
         except OSError:   # the summary is for auditing; the reset still has to happen
             pass
-    _reset(state)
+    try:
+        _reset(state)
+    finally:   # also when the state file cannot be reset: compaction has run, nothing waits any more
+        record = guard.record_path(state_dir, event.get("session_id"))
+        if record is not None and os.path.lexists(record):
+            guard.write_record(record, 0, False)
 
 
 def _reset(state):

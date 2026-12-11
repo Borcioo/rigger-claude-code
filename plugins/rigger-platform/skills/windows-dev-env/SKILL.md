@@ -21,6 +21,9 @@ description: >-
   traps.
 - **Bash tool** = Git Bash (MSYS2, GNU Bash 5.2). Unix syntax, forward slashes; keep it POSIX-only
   (no `$env:`, no cmdlets).
+- A script over ~10 lines, or one with nested quotes, goes through the Write tool into a scratch
+  folder outside the repo and runs by path, both calls in one message; a heredoc saves nothing and
+  breaks on quoting.
 - **`bash` typed in PowerShell or CMD** resolves to `%SystemRoot%\System32\bash.exe` = **WSL**, not
   Git Bash: Windows paths and CRLF scripts break there (`$'\r'`). Run POSIX helper scripts (for
   example those of the separately installed superpowers plugin: `sdd-workspace`, `task-brief`,

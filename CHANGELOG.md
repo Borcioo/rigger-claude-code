@@ -19,6 +19,25 @@ format. Releases are tagged `v<version>`.
   checks and adds API contracts, concurrency and irreversible actions; style, copy and markup get no
   test and no red run, and a changed visual baseline needs a `Test-change:` reason at commit. Rules
   change in curation, after a repeat or one severe incident.
+- rigger-lessons: `lessons.md` keeps a pointer to `curate-lessons` for the curation detail and the
+  global rule path (1,479 B fewer printed rules bytes); a lesson goes into later briefs only
+  where its task bears on it.
+- rigger-platform: the "script over ~10 lines" bullet no longer prints twice on Windows (200 B fewer
+  per Windows start and subagent spawn). With rigger-rules installed it prints from the always-printed
+  defect rules; a platform-only install has it in the `windows-dev-env` skill only.
+- rigger-rules: the request for a screenshot and one question after the hands-on check moves from
+  `verify.md` to `verify-main.md`, so subagents (115 B fewer) no longer print it. Anyone who lists
+  `verify-main.md` in `HARNESS_RULES_DROP` now also drops the screenshot request.
+- rigger-core: a subagent brief carries the project's pitfalls only when its reader does not load that
+  CLAUDE.md itself (`omitClaudeMd`, a `command` slot, an agent that starts outside the project), and
+  only the session lessons that bear on its task.
+- rigger-core: delegating a read to a subagent is advised only for a large dump, a survey of an
+  unfamiliar repo or several surveys at once; a few files or one search are read directly.
+- rigger-core: the context reminder prints once per 100k band from 200k to 400k (`--step`,
+  `--every-from`) and again when the context drops to a lower band without a compaction, then on
+  every prompt from 400k and on every prompt while `pre` holds back an
+  automatic compaction; it keeps `<sid>.context-guard.json` in the state folder, and any record
+  error prints as before.
 
 ## [0.10.0] - 2026-12-03
 
