@@ -19,6 +19,9 @@ format. Releases are tagged `v<version>`.
   checks and adds API contracts, concurrency and irreversible actions; style, copy and markup get no
   test and no red run, and a changed visual baseline needs a `Test-change:` reason at commit. Rules
   change in curation, after a repeat or one severe incident.
+- rigger-lessons: `lessons.md` keeps a pointer to `curate-lessons` for the curation detail and the
+  global rule path (1,479 B fewer printed rules bytes); a lesson goes into later briefs only
+  where its task bears on it.
 
 ## [0.10.0] - 2026-12-03
 

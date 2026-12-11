@@ -30,7 +30,7 @@ SHELL_LINE = "**the PowerShell tool is the default shell**"
 TABLE_HEADER = "| Before | Skill |\n|---|---|\n"
 # Every session loads these sections: they may be rewritten, never grown. Lower the ceiling when they shrink.
 # The sum is the rendered general layer with module options at their defaults (D20).
-RULES_CEILING_BYTES = 27200
+RULES_CEILING_BYTES = 25800
 SLOTS_CEILING_BYTES = 1200
 SLOTS_ID = "slots.slots"
 RULES_MIN_FILES = 18

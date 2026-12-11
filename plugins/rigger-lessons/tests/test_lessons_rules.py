@@ -77,7 +77,8 @@ class LessonsRulesTests(unittest.TestCase):
         rules = " ".join((PLUGIN / "rules" / "lessons.md").read_text(encoding="utf-8").split())
         skill = (PLUGIN / "skills" / "curate-lessons" / "SKILL.md").read_text(encoding="utf-8")
         row = next(line for line in skill.splitlines() if line.startswith("| `global` |"))
-        for name, text in (("lessons.md", rules), ("global row", row)):
+        self.assertNotIn("rigger/rules.d/lessons.md", rules)
+        for name, text in (("global row", row),):
             with self.subTest(text=name):
                 self.assertIn("<config dir>/" + target, text)
                 self.assertIn("created if missing", text)
