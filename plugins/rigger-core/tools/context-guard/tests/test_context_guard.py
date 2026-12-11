@@ -219,8 +219,8 @@ class Session:
         try:
             data = json.loads(raw)
             return data["band"], data["blocked"]
-        except (ValueError, KeyError, TypeError):
-            return raw
+        except (ValueError, KeyError, TypeError, RecursionError):
+            return raw if len(raw) < 40 else raw[:12] + "..."
 
     def records_anywhere(self):
         """Every *.context-guard.json under this check's root (state folder, its parents, the cwd)."""
@@ -252,9 +252,14 @@ def record_rows(folder):
     # each wrong shape reads as no record: the reminder prints and the record is rewritten as (band, False);
     # the negative band carries blocked: true so that accepting it would keep blocked
     for raw in ("[]", '{"band": "2", "blocked": false}', '{"band": -1, "blocked": true}',
-                '{"band": 1, "blocked": "yes"}', '{"band": true, "blocked": false}', '{"band": 1}', "{", ""):
+                '{"band": 1, "blocked": "yes"}', '{"band": true, "blocked": false}', '{"band": 1}', "{", "",
+                "[" * 200_000):
         s = Session(folder, raw)
-        check(f"malformed_record_prints {raw!r}", (s.printed(250_000), s.stored()), (True, (1, False)))
+        check(f"malformed_record_prints {raw if len(raw) < 40 else raw[:12] + '...'!r}", (s.printed(250_000), s.stored()), (True, (1, False)))
+    # the context shrank without a compaction (PostCompact did not run): the lower band is a fresh start
+    s = Session(folder, {"band": 3, "blocked": False})
+    check("a_lower_band_than_stored_prints_and_records_it",
+          (s.printed(250_000), s.stored(), s.printed(260_000), s.printed(320_000)), (True, (1, False), False, True))
     s = Session(folder)
     os.makedirs(s.record)
     check("unwritable_record_prints_every_prompt (a folder where the record goes)",

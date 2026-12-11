@@ -159,7 +159,7 @@ def read_record(path):
     try:
         with open(path, "rb") as fh:
             data = json.loads(fh.read().decode("utf-8"))
-    except (OSError, ValueError):
+    except Exception:   # also RecursionError from deep nesting: a record error must print, never silence
         return 0, False
     if not isinstance(data, dict):
         return 0, False
@@ -221,7 +221,7 @@ def main(argv):
     band, (stored_band, blocked) = band_of(tokens, threshold, step), stored
     if tokens >= every_from or blocked:
         after = (max(band, stored_band), blocked)
-    elif band > stored_band:
+    elif band != stored_band:   # a lower band: the context shrank without PostCompact, a fresh start
         after = (band, blocked)
     else:
         return 0   # this band was announced and compaction is not waiting

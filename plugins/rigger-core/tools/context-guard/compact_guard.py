@@ -226,7 +226,7 @@ def pre(event, opts, guard, state_dir):
     _log(state_dir, sid if state else "-", tokens, "block" if block else "allow", reason)
     if block:
         sys.stdout.write(json.dumps({"decision": "block", "reason": block}))
-        sys.stdout.flush()
+        sys.stdout.flush()   # matters only if the flag write below hangs until the hook timeout
         # only after the block is out: no failure of the flag write can turn it into an allow
         try:
             record = guard.record_path(state_dir, sid)
