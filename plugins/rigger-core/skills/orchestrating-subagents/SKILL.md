@@ -93,11 +93,13 @@ whose results its turn reports in the foreground; parallel ones go as several Ag
 The orchestrator answers, splits the task or moves it to a stronger model with the last report. A
 failure on the stronger model goes to the user with the diagnosis.
 
-- **Main-session context is the scarce budget.** While planning or orchestrating, send reading whose
-  conclusion you need, not its text (a whole file over ~200 lines, a `--help` or directory dump, an
-  unfamiliar repo), to an `Explore` subagent (a conclusion) or the `mapper` slot's agent (locations only). A brief
-  that starts a session or a multi-task agent repeats this, names each skill with the step it
-  covers and never says to read skills up front.
+- **Delegate a read only when it pays.** A subagent starts cold, re-reads what you already know
+  and returns a summary that drops detail. Read directly what you will act on or quote, and a
+  few files or one search. Send a read to an `Explore` subagent (a conclusion) or the
+  `mapper` slot's agent (locations only) when you need one fact from a large dump, a survey across many
+  files of an unfamiliar repo, or several such surveys at once. A brief that starts a session or
+  a multi-task agent names each skill with the step it covers and never says to read skills up
+  front.
 - Agent type: the `worker` slot for implementation, the `reviewer` slot for review or
   verification (table `## Slots`; an agent's description says when another type fits). Both load skills themselves and can
   use a browser: the brief names the skills the task needs, the browser, if any, and the Risk mark. Set `model` on every dispatch
