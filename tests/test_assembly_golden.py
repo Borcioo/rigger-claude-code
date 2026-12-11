@@ -189,9 +189,21 @@ def _windows_table_goes(scenario, roots, pieces) -> bool:
     return True
 
 
+SCRIPT_BULLET = (b"- A script over ~10 lines, or one with nested quotes, goes through the Write tool into the scratch\n"
+                 b"  folder and runs by path, both calls in one message; a heredoc saves nothing and breaks on quoting.\n")
+
+
+def _without_script_bullet(text: bytes) -> bytes:
+    if text.count(SCRIPT_BULLET) != 1:
+        raise AssertionError("the frozen windows piece holds the script bullet %d times, not once" % text.count(SCRIPT_BULLET))
+    return text.replace(SCRIPT_BULLET, b"")
+
+
 def _windows_becomes_platform(scenario, roots, pieces) -> bool:
     """D83: the Windows rules module is rigger-platform, and its rules file lost the root-name preamble; its rule
-    requires os:windows, so off Windows nothing of it prints (no root line either)."""
+    requires os:windows, so off Windows nothing of it prints (no root line either). The frozen script bullet
+    ("A script over ~10 lines, ... breaks on quoting.") moved to the windows-dev-env skill; it is stripped
+    here, where the pieces are copied, so the entry applies on every OS."""
     old = pieces.pop("rigger-windows", None)
     if old is None:
         return False
@@ -199,7 +211,7 @@ def _windows_becomes_platform(scenario, roots, pieces) -> bool:
     roots.discard("Plugin root: " + gb.root_text(tree / "rigger-windows"))
     if OLD_WINDOWS_ROWS_SHOWN:
         roots.add("Plugin root: " + gb.root_text(tree / "rigger-platform"))
-        pieces["rigger-platform"] = [(key, text) for key, text in old if key != gb.PREAMBLE]
+        pieces["rigger-platform"] = [(key, _without_script_bullet(text)) for key, text in old if key != gb.PREAMBLE]
     return True
 
 
@@ -314,6 +326,7 @@ HEAD_SCOPE = '## Scope of changes'
 HEAD_VERIFY = '## Verify in the real environment early, and show me'
 HEAD_TESTS = '## Tests'
 HEAD_LESSONS = '## Learn continuously, without being asked (hard rule)'
+HEAD_VERIFY_MAIN = '## Verify in the real environment: main session'
 HEAD_TALK = '## Talking to me'
 WORDING_USED = set()  # indices of the pairs that matched a printed section in some scenario
 RULES_WORDING = [
@@ -429,6 +442,19 @@ RULES_WORDING = [
     (HEAD_LESSONS,
      b'  that folder at session start, so the rule applies from the next session. Files in the plugin cache are never edited, and nothing needs updating.\n',
      b'  that folder at session start, so the rule applies from the next session.\n'),
+    (HEAD_LESSONS,
+     b'     tell the user in one line and put it into every brief dispatched after it.\n',
+     b'     tell the user in one line and put it into each later brief whose task it bears on\n     (a lesson about a tool or step the brief does not use stays out).\n'),
+    (HEAD_LESSONS,
+     b"- Curation is on request. When the SessionStart line reports waiting proposals, or the inbox has\n  grown, propose `/rigger-lessons:curate-lessons` in one line (only in a session the user drives;\n  a session another session started never proposes or runs curation) and, after the user's OK, run\n  it at the end of the current task: a strongest-model subagent checks each proposal (general?\n  already covered? precise and short?); rules go where their scope says; a project class becomes a\n  skill or global rule only when a second project has it; then clear the entries. Merge\n  duplicates, sharpen vague rules, delete rules that proved wrong; a rule enters a rules file only\n  for a second occurrence or one severe incident (security, data loss, money, production down);\n  cut before you add.\n- Background batches are off by default. When the user sets `RIGGER_LESSONS_BATCH=1`, the\n  SessionStart hook starts a batch of 5 entries at most every 2 hours; it calls `claude -p`, which\n  uses the user's plan or API credit (`plugins/rigger-lessons/README.md`: cost per batch). A batch merges repeats, moves entries a rule or\n  skill already covers to `lessons-archive.md` and queues rule and skill edits in\n  `lessons-proposals.md`, both next to the inbox.\n- One curation run reviews one slice of the inbox, at most 15 entries, those past their review\n  date first, then those with evidence; an entry it leaves in the inbox waits behind the others.\n- A `global` rule goes to `<config dir>/rigger/rules.d/lessons.md` (`$CLAUDE_CONFIG_DIR`, else\n  `~/.claude`), created if missing: the rigger-rules loader, when installed, prints every file in\n  that folder at session start, so the rule applies from the next session.\n  Each rule is one short bullet under a heading for its topic. To suggest a rule for the Rigger\n  plugins themselves, draft an issue body for `Borcioo/rigger-claude-code` into a local file and\n  file it only after the user's OK.\n- Second occurrence = process failure: a written rule was not enough. Propose a process guard\n  (shared helper, lint or test failing on the pattern, template, review-checklist item, hook)\n  the way Scope of changes says (if rigger-rules is installed), and record it. A process guard must cost less than it prevents:\n  measure it before claiming or proposing it (ms and spawned processes on a matching and a\n  non-matching call; tokens; a detector's catch and false-positive rate over the real\n  corpus), prefer zero-cost fixes, scope hooks to the commands they check.\n",
+     b"- Curation is on request. When the SessionStart line reports waiting proposals, or the inbox has\n  grown, propose `/rigger-lessons:curate-lessons` in one line (only in a session the user drives;\n  a session another session started never proposes or runs curation) and run it after the user's\n  OK, at the end of the current task. That skill holds the review, the routing, where a `global`\n  rule goes and when a rule may enter a rules file; one run reviews one slice of the inbox.\n- Background batches are off by default. When the user sets `RIGGER_LESSONS_BATCH=1`, each batch\n  calls `claude -p` on the user's plan or API credit (`plugins/rigger-lessons/README.md`: cost\n  per batch).\n- Second occurrence = process failure: a written rule was not enough. Propose a process guard\n  the way Scope of changes says (if rigger-rules is installed), and record it. Measure its cost\n  before proposing it (`rigger-lessons:curate-lessons`, Second occurrence).\n"),
+    # verify.md: the screenshot request moves to verify-main.md
+    (HEAD_VERIFY,
+     b'  permissions), then send me a screenshot and one short question ("is this what you want?"),\n  inside a plan in the final summary.\n',
+     b'  permissions).\n'),
+    (HEAD_VERIFY_MAIN,
+     b'- **Fix the environment at its source.**',
+     b'- After the hands-on check of a visible change in the real app, send me a screenshot and one short\n  question ("is this what you want?"), inside a plan in the final summary.\n- **Fix the environment at its source.**'),
 ]
 
 

@@ -19,6 +19,15 @@ format. Releases are tagged `v<version>`.
   checks and adds API contracts, concurrency and irreversible actions; style, copy and markup get no
   test and no red run, and a changed visual baseline needs a `Test-change:` reason at commit. Rules
   change in curation, after a repeat or one severe incident.
+- rigger-lessons: `lessons.md` keeps a pointer to `curate-lessons` for the curation detail and the
+  global rule path (1,479 B fewer printed rules bytes); a lesson goes into later briefs only
+  where its task bears on it.
+- rigger-platform: the "script over ~10 lines" bullet no longer prints twice on Windows (200 B fewer
+  per Windows start and subagent spawn). With rigger-rules installed it prints from the always-printed
+  defect rules; a platform-only install has it in the `windows-dev-env` skill only.
+- rigger-rules: the request for a screenshot and one question after the hands-on check moves from
+  `verify.md` to `verify-main.md`, so subagents (115 B fewer) no longer print it. Anyone who lists
+  `verify-main.md` in `HARNESS_RULES_DROP` now also drops the screenshot request.
 
 ## [0.10.0] - 2026-12-03
 
