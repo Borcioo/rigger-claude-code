@@ -454,7 +454,7 @@ RULES_WORDING = [
      b'  permissions).\n'),
     (HEAD_VERIFY_MAIN,
      b'- **Fix the environment at its source.**',
-     b'- After that check, send me a screenshot and one short question ("is this what you want?"),\n  inside a plan in the final summary.\n- **Fix the environment at its source.**'),
+     b'- After the hands-on check of a visible change in the real app, send me a screenshot and one short\n  question ("is this what you want?"), inside a plan in the final summary.\n- **Fix the environment at its source.**'),
 ]
 
 

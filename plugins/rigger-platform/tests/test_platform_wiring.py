@@ -135,6 +135,15 @@ class SkillWordsTests(unittest.TestCase):
         self.assertIn("(when that is absent, for one release, `" + HERD_OLD + "`)", text)
         self.assertEqual(text.count(HERD_NEW), 1)
 
+    def test_the_script_bullet_lives_in_the_skill_shells_section_only(self):
+        bullet = ("A script over ~10 lines, or one with nested quotes, goes through the Write tool into a "
+                  "scratch folder outside the repo and runs by path, both calls in one message; a heredoc "
+                  "saves nothing and breaks on quoting.")
+        skill = flat(read_text(MODULE / "skills" / "windows-dev-env" / "SKILL.md"))
+        shells = skill[skill.index("## Shells"):skill.index("## PowerShell traps")]
+        self.assertEqual(shells.count(bullet), 1)
+        self.assertNotIn("A script over ~10 lines", flat(read_text(MODULE / "rules" / "windows.md")))
+
     def test_the_guard_marker_is_the_shellwise_one_and_no_path_is_dead(self):
         text = read_text(MODULE / "skills" / "windows-dev-env" / "SKILL.md")
         self.assertIn("`# shellwise: allow`", text)

@@ -61,9 +61,10 @@ path, the printed slice, the routing table and rules below, and for each entry o
 | `project:<name>` | that project's `CLAUDE.md`, section "Pitfalls", created if missing; added after the user's OK |
 
 - **Second occurrence** (the class is already in the inbox, a rule or the skill): the written rule
-  was not enough. Propose a process guard (shared helper, lint, test, template, review-checklist item, hook) with its
-  measured cost: time and spawned processes on a matching and a non-matching call, tokens, and for
-  a detector its catch and false-positive rate on real data. Prefer zero-cost fixes, and scope a hook to the commands it checks.
+  was not enough. Propose a process guard (shared helper, lint, test, template, review-checklist item, hook).
+  A process guard must cost less than it prevents: measure it before claiming or proposing it (ms and
+  spawned processes on a matching and a non-matching call; tokens; a detector's catch and
+  false-positive rate over the real corpus), prefer zero-cost fixes, and scope a hook to the commands it checks.
 - **A rule change needs evidence.** An entry with `signal_type: agent-observation`, or with none, only proposes: it changes no rule until a user correction, a test failure or a review finding backs it, however many entries repeat it. Name that `source_ref` in the proposal. A second occurrence names both sources.
 - **A project class becomes a skill or global rule only when a second project has it.**
 - Merge duplicates, sharpen vague rules, delete rules that proved wrong; cut before you add. A rule

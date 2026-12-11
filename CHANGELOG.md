@@ -22,9 +22,9 @@ format. Releases are tagged `v<version>`.
 - rigger-lessons: `lessons.md` keeps a pointer to `curate-lessons` for the curation detail and the
   global rule path (1,479 B fewer printed rules bytes); a lesson goes into later briefs only
   where its task bears on it.
-- rigger-platform: the "script over ~10 lines" bullet no longer prints twice on Windows; it stays in
-  the always-printed defect rules and lives in the `windows-dev-env` skill (200 B fewer per Windows
-  start and subagent spawn).
+- rigger-platform: the "script over ~10 lines" bullet no longer prints twice on Windows (200 B fewer
+  per Windows start and subagent spawn). With rigger-rules installed it prints from the always-printed
+  defect rules; a platform-only install has it in the `windows-dev-env` skill only.
 - rigger-rules: the request for a screenshot and one question after the hands-on check moves from
   `verify.md` to `verify-main.md`, so subagents (115 B fewer) no longer print it. Anyone who lists
   `verify-main.md` in `HARNESS_RULES_DROP` now also drops the screenshot request.
