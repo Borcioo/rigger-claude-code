@@ -367,6 +367,7 @@ class SlotWordingTests(unittest.TestCase):
         self.assertIn("two fresh read-only agents of the `reviewer` slot", skill)
         self.assertIn("the `mapper` slot's agent (locations only)", skill)
         self.assertIn("where the `lessons` slot is filled", skill)
+        self.assertIn("goes only into a brief whose reader does not load that CLAUDE.md itself", skill)
         for text in (skill, " ".join((CORE / "agents" / "worker.md").read_text(encoding="utf-8").split())):
             self.assertNotIn("superpowers:", text)
 
