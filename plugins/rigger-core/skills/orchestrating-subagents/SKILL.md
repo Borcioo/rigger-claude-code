@@ -111,9 +111,13 @@ failure on the stronger model goes to the user with the diagnosis.
 - Every reviewer brief names a scratch folder outside the reviewed tree for mutant copies and temp
   configs; without one the reviewer runs no mutants.
 - Follow `templates/implementer-brief.md` at the rigger-core plugin root (two folders above this
-  skill's folder). Every brief
-  carries the project's pitfalls list (project CLAUDE.md; create the section if missing), every
-  lesson captured this session, and the exact gate commands. A brief has no Context or Background
+  skill's folder). Every brief carries the exact gate commands and each lesson captured this
+  session that bears on its task (a lesson about a tool or step the brief does not use stays
+  out). The project's pitfalls list (project CLAUDE.md; create the section if missing) goes only
+  into a brief whose reader does not load that CLAUDE.md itself. That covers an agent with
+  `omitClaudeMd` (the default `implementer` slot does this), a `command` slot (an external tool),
+  and an agent or session that starts outside the project (another folder, or a worktree where the
+  project's CLAUDE.md is not tracked). A brief has no Context or Background
   section: every line is an instruction, an input or an output (the template's Plan context field
   carries constraints and stays).
 - Strongest model for security-sensitive work, design, every final review and the review of a
@@ -141,7 +145,7 @@ failure on the stronger model goes to the user with the diagnosis.
   the brief's environment. Still red: the blocker stands; fix it at the source or ask the user
   (inside an approved plan, block that part and list it in the final summary).
   Green after one command or setting: a shortcut or a brief gap; append it to the
-  lessons inbox where the `lessons` slot is filled (`lessons-inbox.md` in the config dir) and put it in the next briefs.
+  lessons inbox where the `lessons` slot is filled (`lessons-inbox.md` in the config dir) and put it in the next briefs it bears on.
 - Check any agent silent for 20+ minutes; when one reports waiting on background work, check at
   once that the process runs and its output is fresh, and again within 20 minutes. A session that
   waits runs one background check that exits on the condition (a Monitor prints only that line)

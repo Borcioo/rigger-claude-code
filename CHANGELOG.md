@@ -19,6 +19,9 @@ format. Releases are tagged `v<version>`.
   checks and adds API contracts, concurrency and irreversible actions; style, copy and markup get no
   test and no red run, and a changed visual baseline needs a `Test-change:` reason at commit. Rules
   change in curation, after a repeat or one severe incident.
+- rigger-core: a subagent brief carries the project's pitfalls only when its reader does not load that
+  CLAUDE.md itself (`omitClaudeMd`, a `command` slot, an agent that starts outside the project), and
+  only the session lessons that bear on its task.
 
 ## [0.10.0] - 2026-12-03
 

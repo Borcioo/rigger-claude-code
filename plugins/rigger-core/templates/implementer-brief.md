@@ -57,8 +57,10 @@ and the other floor checks, capped at 5 (`<migrations, project floor paths>`); t
 the `implementer` slot's agent, pass both groups as RISK.
 
 **Pitfalls**
-- Project: `<project CLAUDE.md, Pitfalls section>` — read it first.
-- This session: <paste every lesson captured so far>.
+- Project: `<project CLAUDE.md, Pitfalls section>`: paste it only when the reader does not load
+  that CLAUDE.md itself: an agent with `omitClaudeMd` (the default `implementer` slot), a
+  `command` slot, or an agent that starts outside the project.
+- This session: <paste each lesson captured so far that bears on this task>.
 - If rigger-platform is installed (Windows): absolute paths for `[IO.File]`/`[IO.Directory]`; commit with
   `git commit -m @'…'@` or `-F <file>`, never `-F -`; no `node_modules`/`vendor` junctions in
   worktrees (removing the worktree empties the target; a `vendor` junction makes Composer load the
