@@ -155,10 +155,13 @@ processes, about 330 ms; Linux: 6 processes).
 
 | Command | Git Bash: match / no match / worst | WSL dash: match / no match / worst | Processes (Git Bash / WSL) |
 |---|---|---|---|
-| `context_guard.py` (each prompt; reads the record, writes it on a change) | 146 / 149 / 161 | 14 / 13 / 33 | 3 / 2 |
+| `context_guard.py` (each prompt; reads the record, writes it on a change) | 169 / 177 / – ¹ | 14 / 13 / 33 ¹ | 3 / 2 |
 | `compact_guard.py pre` (each request while compaction is blocked) | 155 / 161 / 173 | 15 / 15 / 36 | 3 / 2 |
 | `compact_guard.py post` (each compaction) | 155 / 154 / – | 13 / 14 / – | 3 / 2 |
 | `compact_guard.py start` (each compaction) | 152 / 149 / – | 14 / 14 / – | 3 / 2 |
+
+¹ Git Bash match and no match re-measured with the per-session record (3 pairs of 20 calls, base
+166 / 170 ms, so within noise); the worst case and the WSL column date from before the record.
 
 Method: `sh -c '<hook command above>'` with the `py.sh` cache warm (Windows: Git's `bin\sh.exe`, processes counted by a Job object; WSL: `/bin/sh` on a Linux-native copy, processes by `strace -f`); match = 260k tokens, state `false` or the event the hook acts on; no match = 50k tokens or a subagent event.
 
