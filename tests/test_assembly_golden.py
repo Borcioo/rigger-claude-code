@@ -189,9 +189,21 @@ def _windows_table_goes(scenario, roots, pieces) -> bool:
     return True
 
 
+SCRIPT_BULLET = (b"- A script over ~10 lines, or one with nested quotes, goes through the Write tool into the scratch\n"
+                 b"  folder and runs by path, both calls in one message; a heredoc saves nothing and breaks on quoting.\n")
+
+
+def _without_script_bullet(text: bytes) -> bytes:
+    if text.count(SCRIPT_BULLET) != 1:
+        raise AssertionError("the frozen windows piece holds the script bullet %d times, not once" % text.count(SCRIPT_BULLET))
+    return text.replace(SCRIPT_BULLET, b"")
+
+
 def _windows_becomes_platform(scenario, roots, pieces) -> bool:
     """D83: the Windows rules module is rigger-platform, and its rules file lost the root-name preamble; its rule
-    requires os:windows, so off Windows nothing of it prints (no root line either)."""
+    requires os:windows, so off Windows nothing of it prints (no root line either). The frozen script bullet
+    ("A script over ~10 lines, ... breaks on quoting.") moved to the windows-dev-env skill; it is stripped
+    here, where the pieces are copied, so the entry applies on every OS."""
     old = pieces.pop("rigger-windows", None)
     if old is None:
         return False
@@ -199,7 +211,7 @@ def _windows_becomes_platform(scenario, roots, pieces) -> bool:
     roots.discard("Plugin root: " + gb.root_text(tree / "rigger-windows"))
     if OLD_WINDOWS_ROWS_SHOWN:
         roots.add("Plugin root: " + gb.root_text(tree / "rigger-platform"))
-        pieces["rigger-platform"] = [(key, text) for key, text in old if key != gb.PREAMBLE]
+        pieces["rigger-platform"] = [(key, _without_script_bullet(text)) for key, text in old if key != gb.PREAMBLE]
     return True
 
 

@@ -22,6 +22,9 @@ format. Releases are tagged `v<version>`.
 - rigger-lessons: `lessons.md` keeps a pointer to `curate-lessons` for the curation detail and the
   global rule path (1,479 B fewer printed rules bytes); a lesson goes into later briefs only
   where its task bears on it.
+- rigger-platform: the "script over ~10 lines" bullet no longer prints twice on Windows; it stays in
+  the always-printed defect rules and lives in the `windows-dev-env` skill (200 B fewer per Windows
+  start and subagent spawn).
 
 ## [0.10.0] - 2026-12-03
 
