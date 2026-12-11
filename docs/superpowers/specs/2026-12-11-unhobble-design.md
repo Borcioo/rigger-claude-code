@@ -80,23 +80,26 @@ assemble it. Figures without the stub are in brackets.
 | `worker`, `reviewer`, `general-purpose` subagent (same text) | 15,779 (15,525) | 4.5k |
 | `implementer`, `mapper`, Explore, Plan | 0 | 0 |
 
-Subagent text per section, in bytes:
+Subagent text per section, in bytes. These are the assembler's blocks, read through the
+`Assembled` helper of `test_plugin_rules.py`, without the stub:
 
 | Section | Bytes |
 |---|---|
-| Recurring defect classes | 3,676 |
+| Recurring defect classes | 3,599 |
 | Tests | 2,343 |
-| Skill triggers | 2,147 |
 | Scope of changes | 2,033 |
+| Skill triggers | 1,811 (2,065 with the four process rows) |
 | Verify … and show me | 1,728 |
 | Plans | 990 |
 | Git | 984 |
-| Windows shell | 746 |
 | Code is written in English | 674 |
-| Lessons (subagents) | 187 |
+| Windows shell | 503 |
 | WordPress site copies | 192 |
+| `00-scope.md` preamble | 163 |
+| Lessons (subagents) | 104 |
 
-Root lines and the `00-scope.md` preamble make up the rest.
+The blocks sum to 15,124 B. The `Plugin root:` lines make up the other 401 B of the 15,525 B
+render.
 
 `test_plugin_rules.py` `RULES_CEILING_BYTES` is 27,200. The rendered sum it checks is 27,185, so
 there are 15 bytes of headroom. A change that adds even one heading to the main session's sections
@@ -129,8 +132,8 @@ Other sizes:
 - `implementer` and `mapper` set `omitClaudeMd: true`. The assembler also skips them, so they get
   neither CLAUDE.md nor rules (render: 0 B).
 - A side session is a full session and loads the CLAUDE.md of its own working folder.
-- A subagent loads the CLAUDE.md of the session's working folder, not of the repo its brief points
-  at.
+- Assumption, to be checked by the plan's Task 1 spike: a subagent loads the CLAUDE.md of the
+  session's working folder, not of a repo its brief points at outside that folder.
 
 **Cost.** The skill says "carries", which reads as a paste of up to 12,329 B (3.5k tokens) per
 brief. The template's placeholder reads as a pointer, and the one brief observed (the brief for this
@@ -249,10 +252,16 @@ Approaches:
 
 - **A. Pointer plus the capture-time rules (chosen).** This keeps what a session needs while
   capturing a lesson, before any skill loads: when and where curation may be proposed, the
-  second-occurrence duty and the batch cost. Everything used only during curation moves. The file
-  goes from 4,264 B to about 2,500 B.
-- **B. The prompt audit's four bullets.** These keep the global path and an extra batch sentence in
-  the rules: about 2,770 B. More bytes, and the same facts sit in two places.
+  second-occurrence duty and the batch cost. Everything used only during curation moves. The text
+  (plan Task 4) was measured on a scratch copy: the file goes from 4,264 B to 2,785 B, which is
+  −1,479 B per main session.
+- **B. The prompt audit's four bullets.** About 2,770 B, the same size. They keep the global rule
+  path in `lessons.md` as well as in the skill, so the fact sits in two places, and they drop the
+  pointer to the guard-cost measurement. A is chosen for the single place, not for bytes.
+
+This keeps three bullets, not the single line the request named. The two extra bullets are needed
+before the skill loads: the batch cost is a money fact, and the second-occurrence duty applies at
+capture time.
 - **C. One literal line.** This loses the second-occurrence duty at capture time. Rejected.
 
 ### 5. Context reminder once per crossing
@@ -288,16 +297,28 @@ Approaches:
   The safe point is unchanged: it nags whenever the file is `false` or stale. But the saving is
   unbounded, because a session that keeps `false` while it works still pays on every prompt. It is
   also not what was approved ("once per threshold crossing").
-- **C. Bands, plus every prompt while compaction is waiting (chosen).** The reminder prints:
-  1. once per band crossing (the threshold, then each `--step` above it, 100,000 by default);
-  2. on every prompt after `compact_guard.py pre` has blocked an automatic compaction in this
-     session, until compaction runs.
+- **C. Bands low, every prompt high, and every prompt while compaction waits (chosen).** The
+  reminder prints:
+  1. once per band crossing from the threshold up to `--every-from` (the threshold, then each
+     `--step` above it: 200k and 300k with the defaults `--step 100000` and
+     `--every-from 400000`);
+  2. on every prompt at or above `--every-from`, as today;
+  3. on every prompt after `compact_guard.py pre` has blocked an automatic compaction in this
+     session, until compaction runs. This covers a session whose fire point is below
+     `--every-from` (a lower `autoCompactWindow`).
 
-  Below the fire point this gives A's saving. In the window where the guard waits on the session,
-  it keeps today's every-prompt nagging. A forgotten `false` is therefore nagged exactly as often as
-  today wherever that matters.
+  The defaults sit in the code, so `hooks.json` does not change. 400k is 100k below the fire point
+  at `autoCompactWindow` 533,000 and 160k below the 560k hard cap. The prompt just below the fire
+  point (about 480k) therefore still carries the reminder, as today. The saving comes from the
+  200k-400k span, where today every prompt carries it and after the change at most two do.
 
-  Coordinators: a coordinator file fails closed up to 650k. Rows 5a and 5b block on `false`, a
+  Residual risk, the same as today: a long turn with no user prompt gets no reminder at all,
+  because UserPromptSubmit fires only on prompts. A session whose `autoCompactWindow` puts the fire
+  point below 400k gets band reminders only, until the guard's first block turns on case 3. Its
+  first blocked attempt can therefore go out without a reminder in front of it.
+
+  Coordinators: a coordinator file fails closed up to 650k, so it is in the every-prompt zone from
+  400k anyway. Rows 5a and 5b block on `false`, a
   stale `true` and a bad state, so the "blocked" flag is set there too, and the coordinator is
   reminded on every prompt until it writes a fresh `true`. That covers the stale-coordinator case.
 
@@ -308,8 +329,9 @@ Approaches:
   `compact_guard._write_atomic`).
 - `context_guard.py`:
   - below the threshold, it resets the file to band 0 and unblocked, writing only on a change;
-  - at or above it, it prints when `band(tokens) > stored band`, or when `blocked` is set, and
-    stores the new band;
+  - from the threshold up to `--every-from`, it prints when `band(tokens) > stored band`, or when
+    `blocked` is set, and stores the new band;
+  - at or above `--every-from`, it prints on every prompt;
   - a file it cannot read, or a corrupt one, counts as band 0 and unblocked, so the reminder prints;
   - a file it cannot write prints the reminder on every prompt, as today;
   - with no valid session id there is no record, so it prints on every prompt, as today.
@@ -349,7 +371,7 @@ repo's history motivates them. Each PR body says so plainly, and cites:
 
 - **`lessons.md` (items 1 and 4):** the prompt audit F1 and F7 and the harness audit F1. The quoted
   guidance is the migration notes' "keep caution from piling up", which covers cautions passed
-  between agents. The measured sizes: 4,264 B before and about 2,500 B after.
+  between agents. The measured sizes: 4,264 B before and 2,785 B after.
 - **`verify.md` and `verify-main.md` (item 2):** the measured render, 391 B per spawn off the
   subagent text, and the line table above. No guard moves.
 - **`windows.md` (item 6):** the duplicate, quoted from both files, at 200 B per Windows session and
@@ -367,7 +389,7 @@ model.
    for the `worker`, `reviewer`, `general-purpose` and `implementer` subagents. It uses an isolated
    `CLAUDE_CONFIG_DIR`, every repo module in `RIGGER_MODULE_DIRS` and an enabled `superpowers` stub,
    and it prints bytes per section. Expected after: subagent −391 B (−651 B with plan Task 8), and
-   Windows main and subagent −200 B. Main also drops about 1,750 B from `lessons.md`. The script
+   Windows main and subagent −200 B. Main also drops 1,479 B from `lessons.md`. The script
    lives in the agent work folder, not in the repo.
 2. **Stub session and eval.** This runs `claude plugin eval --no-publish --trust-plugin` on a
    scratch eval suite (staged with `scripts/eval_stage.py`), with `ANTHROPIC_BASE_URL` pointing at a
@@ -379,9 +401,10 @@ model.
      an Agent tool_use. Recorded per subagent: the SubagentStart text bytes, and whether a sentinel
      line from the project's CLAUDE.md is present (expected for `worker`, absent for
      `implementer`). This checks item 1's premise.
-   - **(c) the context reminder:** a stream-json session of four prompts in which the stub reports
-     usage at 250k, 260k, 320k and 330k. Today the reminder appears in prompts 2 to 4. After, it
-     appears in prompt 2 (band 1) and prompt 4 (band 2) only. Item (c) uses `claude -p
+   - **(c) the context reminder:** a stream-json session of six prompts in which the stub reports
+     usage at 250k, 260k, 320k, 330k, 410k and 420k. Today the reminder appears in prompts 2 to
+     6. After, it appears in prompt 2 (band 1), prompt 4 (band 2) and prompts 5 and 6 (at or over
+     `--every-from`). Item (c) uses `claude -p
      --input-format stream-json` rather than `plugin eval`, because an eval case is one prompt.
 
    The stub replies with fixed text, so the run proves what reached the model, not how the model
