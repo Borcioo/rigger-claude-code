@@ -5,7 +5,7 @@ the context afterwards.
 
 | Script | Hook | What it does |
 |---|---|---|
-| `context_guard.py` | UserPromptSubmit | From 200k prompt tokens, adds a reminder naming this session's state file: rewrite it at the next task boundary with `safe_to_compact: true` and keep working. Prints nothing below the threshold or on any error. |
+| `context_guard.py` | UserPromptSubmit | From 200k prompt tokens, adds a reminder naming this session's state file: rewrite it at the next task boundary with `safe_to_compact: true` and keep working. It adds the reminder once per 100k band (`--step`) up to 400k (`--every-from`), on every prompt from 400k, and on every prompt after `pre` blocked an automatic compaction in this session, until compaction runs or a prompt is below 200k; the record is `<sid>.context-guard.json`; any record error prints. Prints nothing below the threshold or on any other error. |
 | `compact_guard.py pre` | PreCompact, matcher `auto` | Blocks an automatic compaction while the state file says `safe_to_compact: false`; a state file with `coordinator: true` follows `safe_to_compact` too but fails closed until the coordinator cap. Logs every decision. |
 | `compact_guard.py post` | PostCompact | Saves the compaction summary to `<sid>.summary.md`, then resets the state file to `safe_to_compact: false` (body untouched). |
 | `compact_guard.py start` | SessionStart, matcher `compact` | Adds the state file to the post-compaction context: `Next step` section first, `Keep verbatim` second, both as written, then the rest; at most 9 500 characters (the hook cap is 10 000), cut at the end (the rest goes first) with `[truncated: read <path>]`; a cut is announced in the first line with the file's size. |
@@ -29,6 +29,9 @@ request; `<synthetic>` and API-error lines are skipped, and a compaction boundar
 | 7 | last request ended the turn (`stop_reason: end_turn`, no `tool_use` block) more than 45 min ago: idle compaction | allow (`idle`) |
 | 8 | session id not `^[A-Za-z0-9_-]{1,128}$` | allow (`bad-sid`) |
 | 9 | state file missing, unreadable, not UTF-8, no frontmatter or no key / `true` / `false` / other value | allow (`no-state`) / allow (`safe`) / **block** (`unsafe`) / allow (`bad-value`) |
+
+A block is printed first, then sets `blocked` in `<sid>.context-guard.json`; a failed write is
+logged and changes no decision.
 
 Any error allows (fail open): a compaction gate must never wedge the session. A blocked compaction
 is skipped, the request goes out uncompacted, and PreCompact runs again before the next request.
@@ -140,7 +143,7 @@ open. Keep the `|| true`: Python exits 2 on a missing script, and exit 2 blocks 
 compaction. A block is JSON on stdout with exit 0, so it passes through.
 
 The PreCompact command passes `pre --hard-cap 560000 --coordinator-cap 650000`; the other plugin
-hooks pass no limits, so the defaults apply. `context_guard.py --threshold <tokens>` and
+hooks pass no limits, so the defaults apply. `context_guard.py --threshold`, `--step` and `--every-from <tokens>` and
 `compact_guard.py pre --floor <tokens>` take effect only when you run a script by hand, as the
 tests do; to change a cap, edit that command in `hooks/hooks.json`.
 
@@ -152,15 +155,16 @@ processes, about 330 ms; Linux: 6 processes).
 
 | Command | Git Bash: match / no match / worst | WSL dash: match / no match / worst | Processes (Git Bash / WSL) |
 |---|---|---|---|
-| `context_guard.py` (each prompt) | 146 / 149 / 161 | 14 / 13 / 33 | 3 / 2 |
+| `context_guard.py` (each prompt; reads the record, writes it on a change) | 146 / 149 / 161 | 14 / 13 / 33 | 3 / 2 |
 | `compact_guard.py pre` (each request while compaction is blocked) | 155 / 161 / 173 | 15 / 15 / 36 | 3 / 2 |
 | `compact_guard.py post` (each compaction) | 155 / 154 / – | 13 / 14 / – | 3 / 2 |
 | `compact_guard.py start` (each compaction) | 152 / 149 / – | 14 / 14 / – | 3 / 2 |
 
 Method: `sh -c '<hook command above>'` with the `py.sh` cache warm (Windows: Git's `bin\sh.exe`, processes counted by a Job object; WSL: `/bin/sh` on a Linux-native copy, processes by `strace -f`); match = 260k tokens, state `false` or the event the hook acts on; no match = 50k tokens or a subagent event.
 
-The reminder is about 300 characters per prompt while over 200k; the post-compaction injection is
-the state file, at most 9 500 characters.
+The reminder is about 300 characters, at 200k and 300k once each, then on every prompt from 400k
+and while compaction waits; the post-compaction injection is the state file, at most 9 500
+characters.
 
 ## Disable
 

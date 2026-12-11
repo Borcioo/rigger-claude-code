@@ -615,6 +615,14 @@ class Restore(Case):
                 self.assertEqual(self.run_main("clean", *clock, session=OTHER)[0], 0)
                 self.assertIn(CURRENT + ".md", self.listing(self.state))
 
+    def test_an_archived_context_guard_record_is_restored(self):
+        self.put(CURRENT + ".md", "## Items\n", 20, folder=self.archive)
+        self.put(CURRENT + ".context-guard.json", '{"band": 1, "blocked": false}', 20, folder=self.archive)
+        self.assertEqual(st.restore_files(self.state, CURRENT, NOW_TS), 2)
+        self.assertEqual(self.listing(self.state), [CURRENT + ".context-guard.json", CURRENT + ".md",
+                                                    CURRENT + ".restored"])
+        self.assertEqual(self.listing(self.archive), [])
+
     def checked(self):
         with mock.patch.object(st, "gh_command", return_value=None):
             return self.run_main("check", "--now", NOW)

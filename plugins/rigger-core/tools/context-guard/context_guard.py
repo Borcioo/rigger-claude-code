@@ -1,14 +1,18 @@
 """UserPromptSubmit hook: once the main session's context passes a threshold, remind the session to
 keep its state file current, so that compaction (see compact_guard.py) can run at a safe point.
 
-Reads the event JSON from stdin, takes the last main-chain assistant usage from the end of the
-transcript and prints `additionalContext` when its prompt size is at or over the threshold. Prints
-nothing otherwise, and nothing on any error: it is a reminder, not a guard. First, when this session's state
-file is missing and archived, it is restored (state.py restore_on_miss).
+Reads the event JSON from stdin and takes the last main-chain assistant usage from the end of the
+transcript. From the threshold on it prints `additionalContext` once per band of `--step` tokens, on
+every prompt from `--every-from`, and on every prompt while `<state dir>/<session_id>.context-guard.json`
+says compact_guard.py `pre` blocked a compaction (`blocked`). A missing, malformed or unwritable record,
+or no usable session id, prints on every prompt over the threshold. Below the threshold it prints
+nothing and resets an existing record. Any other error prints nothing: it is a reminder, not a guard.
+First, when this session's state file is missing and archived, it is restored (state.py restore_on_miss).
 
-Also the shared transcript reader and state-file path for compact_guard.py.
+Also the shared transcript reader, state-file path and record for compact_guard.py.
 
-Usage: python -I -S context_guard.py [--threshold TOKENS]   (default 200000)
+Usage: python -I -S context_guard.py [--threshold TOKENS] [--step TOKENS] [--every-from TOKENS]
+       (defaults 200000, 100000, 400000)
 """
 import json
 import os
@@ -17,6 +21,9 @@ import sys
 import time
 
 DEFAULT_THRESHOLD = 200_000
+DEFAULT_STEP = 100_000
+DEFAULT_EVERY_FROM = 400_000
+RECORD_SUFFIX = ".context-guard.json"
 STATE_TOOL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "state")
 CHUNK = 1 << 20          # bytes read per step, from the end of the transcript
 MAX_SCAN = 16 << 20      # stop looking after this many bytes
@@ -135,15 +142,67 @@ def restore_archived(session_id):
         pass
 
 
-def main(argv):
-    threshold = DEFAULT_THRESHOLD
-    if "--threshold" in argv:
+def band_of(tokens, threshold, step):
+    """0 below the threshold, else 1 + the number of whole steps above it."""
+    return 0 if tokens < threshold else 1 + (tokens - threshold) // step
+
+
+def record_path(state_dir, session_id):
+    """`<state_dir>/<session_id>.context-guard.json`, or None when the id is not a plain session id."""
+    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
+        return None
+    return os.path.join(state_dir, session_id + RECORD_SUFFIX)
+
+
+def read_record(path):
+    """(band announced, blocked) from the record; (0, False) when it is missing, unreadable or malformed."""
+    try:
+        with open(path, "rb") as fh:
+            data = json.loads(fh.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return 0, False
+    if not isinstance(data, dict):
+        return 0, False
+    band, blocked = data.get("band"), data.get("blocked")
+    if not isinstance(band, int) or isinstance(band, bool) or band < 0 or not isinstance(blocked, bool):
+        return 0, False
+    return band, blocked
+
+
+def write_record(path, band, blocked):
+    """Replaces the record atomically; False when it cannot be written."""
+    folder = os.path.dirname(path)
+    temp = os.path.join(folder, ".%s.%d.tmp" % (os.path.basename(path), os.getpid()))
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with open(temp, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps({"band": band, "blocked": blocked}))
+        os.replace(temp, path)
+        return True
+    except OSError:
+        return False
+    finally:
         try:
-            threshold = int(argv[argv.index("--threshold") + 1])
-        except (IndexError, ValueError):
+            os.remove(temp)
+        except OSError:
             pass
-        if threshold <= 0:
-            threshold = DEFAULT_THRESHOLD
+
+
+def _option(argv, flag, default):
+    """A positive integer after `flag`, else `default`."""
+    if flag not in argv:
+        return default
+    try:
+        value = int(argv[argv.index(flag) + 1])
+    except (IndexError, ValueError):
+        return default
+    return value if value > 0 else default
+
+
+def main(argv):
+    threshold = _option(argv, "--threshold", DEFAULT_THRESHOLD)
+    step = _option(argv, "--step", DEFAULT_STEP)
+    every_from = _option(argv, "--every-from", DEFAULT_EVERY_FROM)
     event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     if isinstance(event, dict):
         restore_archived(event.get("session_id"))
@@ -151,12 +210,28 @@ def main(argv):
     if not isinstance(path, str) or not path:
         return 0
     tokens = last_context(path)
-    if tokens is None or tokens < threshold:
+    if tokens is None:
         return 0
+    record = record_path(default_state_dir(), event.get("session_id"))
+    stored = read_record(record) if record else (0, False)
+    if tokens < threshold:
+        if record and os.path.lexists(record) and stored != (0, False):
+            write_record(record, 0, False)
+        return 0
+    band, (stored_band, blocked) = band_of(tokens, threshold, step), stored
+    if tokens >= every_from or blocked:
+        after = (max(band, stored_band), blocked)
+    elif band > stored_band:
+        after = (band, blocked)
+    else:
+        return 0   # this band was announced and compaction is not waiting
     state = state_path(default_state_dir(), event.get("session_id")) or fallback_state_path()
     text = REMINDER.format(k=tokens // 1000, path=state)
     sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
                                                         "additionalContext": text}}))
+    sys.stdout.flush()
+    if record and after != stored:
+        write_record(record, *after)
     return 0
 
 

@@ -19,6 +19,10 @@ format. Releases are tagged `v<version>`.
   checks and adds API contracts, concurrency and irreversible actions; style, copy and markup get no
   test and no red run, and a changed visual baseline needs a `Test-change:` reason at commit. Rules
   change in curation, after a repeat or one severe incident.
+- rigger-core: the context reminder prints once per 100k band from 200k to 400k (`--step`,
+  `--every-from`), then on every prompt from 400k and on every prompt while `pre` holds back an
+  automatic compaction; it keeps `<sid>.context-guard.json` in the state folder, and any record
+  error prints as before.
 
 ## [0.10.0] - 2026-12-03
 
