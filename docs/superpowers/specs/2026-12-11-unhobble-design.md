@@ -146,11 +146,15 @@ Approaches:
 - **A. Pointer only.** Every brief says "read the Pitfalls of the project CLAUDE.md". This costs
   nothing to write. It is a no-op for agents that already have CLAUDE.md in context, and it is
   wrong for `implementer`, which has no Read path to it under its brief contract.
-- **B. Paste only where it is not loaded (chosen).** The pitfalls go only into a brief for an agent
-  that does not load that project's CLAUDE.md:
-  - the `implementer` slot (`omitClaudeMd`);
+- **B. Paste only where it is not loaded (chosen).** The condition is that the brief's reader does
+  not load that project's CLAUDE.md itself. Today that means:
+  - an agent with `omitClaudeMd`, which the default `implementer` slot uses, as would any slot
+    reconfigured to such an agent;
+  - a `command` slot (an external tool run with the slot's command);
   - an agent or session that starts outside the project: another folder, or a worktree where the
     project's CLAUDE.md is not tracked (`CLAUDE.local.md`, a git-ignored file).
+
+  The skill and template state the condition and give these as examples, not as a closed list.
 
   Lessons go into a later brief only when they bear on its task. A lesson about a tool or step the
   brief does not use stays out. This removes the duplicate and the piled caution where the agent
@@ -176,23 +180,29 @@ a convention; the manifest audience decides.
 
 | Text | Audience today | Main-only? |
 |---|---|---|
-| `verify.md:3-7` hands-on check, "send me a screenshot and one short question" (391 B) | both | yes: a subagent reports to its caller, never to the user |
+| `verify.md:3-5` "Compare each visible change with its reference" and the hands-on check | both | no: verification steps a worker or reviewer with a browser carries out |
+| `verify.md:6-7` ", then send me a screenshot and one short question … in the final summary." (115 B) | both | yes: a subagent reports to its caller, never to the user |
 | `scope.md:12-17` "One OK covers the whole request …" (478 B) | both | no. It also says "a merge into the default branch or a deploy needs its own" OK, a guard a worker needs. Its "do later points instead of asking again" is anti-caution that suits subagents too. |
 | `scope.md:25-27` hook, settings, rules or CI change waits for an OK (241 B) | both | no: an approval guard (anti-goal) |
 | `git.md:3-5` never commit on or force-push the default branch | both | no: a data-loss and approval guard (anti-goal) |
 | Trigger row "dispatching subagents …" → `orchestrating-subagents` (137 B) | all | yes: `worker` and `reviewer` have no Agent tool and their prompt forbids dispatching skills |
 | Trigger row "new behaviour, a spec or a plan" → brainstorming, writing-plans (123 B) | all | yes, by the same agent prompts |
 
-The main-only text that can move without losing a guard is therefore 651 B per spawn, about 190
-tokens of 4.5k. Over six spawns that is about 1.1k tokens per session. The harness audit's "up to
-1.5k tokens per spawn" counted guards as main-only.
+The main-only text that can move without losing a guard or a verification step is therefore 115 B
+of rules per spawn, plus 260 B of trigger rows that would need an assembler change. That is about
+30 to 110 tokens of 4.5k. The harness audit's "up to 1.5k tokens per spawn" counted guards as
+main-only.
 
 Approaches:
 
-- **A. Move `verify.md:3-7` into `verify-main.md` (chosen).** The audience is `main` already and no
-  heading is added, so the section ids stay. The main session prints the same bytes, so the
-  ceiling is unaffected. Saves 391 B per spawn. The verify heading keeps "and show me": renaming
-  it would change the section id and every drop key that names it.
+- **A. Move the screenshot clause of `verify.md:6-7` into `verify-main.md` (chosen; the
+  coordinator's narrowing).** `verify.md` keeps the reference comparison and the hands-on check for
+  every audience. `verify-main.md` (audience `main` already) gains one bullet: "After that check,
+  send me a screenshot and one short question ("is this what you want?"), inside a plan in the
+  final summary." No heading is added, so the section ids stay. The subagent text loses 115 B per
+  spawn. The main session gains 15 B net, which fits under the ceiling once item 4 has lowered it.
+  The verify heading keeps "and show me": renaming it would change the section id and every drop
+  key that names it.
 - **B. New `scope-main.md` and `git-main.md` holding the user-addressed sentences.** This adds two
   sections, about 70 B of headings in the main session, which overflows the 15-byte ceiling
   headroom. Their ids would be new, so a user's drop list or a company layer that replaces `## Git`
@@ -200,8 +210,8 @@ Approaches:
   The guard sentences would need a subagent form anyway. Rejected: little saving, an anti-goal
   risk.
 - **C. An `audience` field on trigger rows.** A change to `assemble/manifest.py` and `render.py`,
-  both on the risk floor. It saves 260 B per spawn. Kept as an optional task (plan Task 8), behind
-  item 2A. The simpler version drops it.
+  both on the risk floor, to save 260 B per spawn. Dropped by the coordinator as not worth a
+  risk-floor change. Plan Task 8 keeps it only as a record.
 
 `00-scope.md` (the preamble that tells subagents that "me" rules are for the main session) stays.
 `scope.md` and `git.md` still say "my OK".
@@ -320,7 +330,9 @@ Approaches:
   Coordinators: a coordinator file fails closed up to 650k, so it is in the every-prompt zone from
   400k anyway. Rows 5a and 5b block on `false`, a
   stale `true` and a bad state, so the "blocked" flag is set there too, and the coordinator is
-  reminded on every prompt until it writes a fresh `true`. That covers the stale-coordinator case.
+  reminded on every prompt until compaction runs (`post`) or a prompt falls below the threshold.
+  Writing `true` does not clear the flag; only those two do. That covers the stale-coordinator
+  case.
 
 **Mechanics (C).**
 
@@ -337,11 +349,18 @@ Approaches:
   - with no valid session id there is no record, so it prints on every prompt, as today.
 
   Every failure leads to more reminders, never fewer.
-- `compact_guard.py pre` sets `blocked: true` when it returns a block. A failed flag write is caught
-  and logged, and never changes the block or allow decision. `post` sets `blocked: false` and band 0.
-  A compaction boundary also makes `last_context` return 0, so the next crossing reminds again.
-- `state.py` `SUFFIXES` gains `context-guard.json`, so `clean` archives and deletes the file with
-  the session's other files, and `restore` brings it back.
+- `compact_guard.py pre`, on a block, first prints the block line as today, then sets
+  `blocked: true` inside `try/except Exception`. No failure of the flag write can turn a block into
+  an allow, even though `main`'s catch-all exits 0.
+- `compact_guard.py post` resets the record to band 0, not blocked, but only when a record exists.
+  It does this in a `finally` around the state reset, so it still happens when the state file is
+  read-only or malformed. A prompt below the threshold also clears it. A compaction boundary makes
+  `last_context` return 0, so the next crossing reminds again.
+- `record_path` refuses any session id that `SESSION_ID` rejects, so an id such as `../../x` can
+  never name a file outside the state folder.
+- `state.py` `SUFFIXES` gains `context-guard.json`. `archive_idle` moves every file of an idle
+  session whatever its suffix, but `restore_files` brings back only names whose suffix is listed.
+  Without the entry, an archived record would never come back.
 - `hooks.json` is unchanged: the same handlers and commands. `tests/test_repo.py`
   `DuplicateHookTests` is not touched.
 - `context-guard/` and `state/` are both on the project risk floor. Every branch gets a red run.
@@ -372,13 +391,12 @@ repo's history motivates them. Each PR body says so plainly, and cites:
 - **`lessons.md` (items 1 and 4):** the prompt audit F1 and F7 and the harness audit F1. The quoted
   guidance is the migration notes' "keep caution from piling up", which covers cautions passed
   between agents. The measured sizes: 4,264 B before and 2,785 B after.
-- **`verify.md` and `verify-main.md` (item 2):** the measured render, 391 B per spawn off the
-  subagent text, and the line table above. No guard moves.
+- **`verify.md` and `verify-main.md` (item 2):** the measured render, 115 B per spawn off the
+  subagent text, and the line table above. No guard and no verification step moves.
 - **`windows.md` (item 6):** the duplicate, quoted from both files, at 200 B per Windows session and
   spawn. No incident; a pure duplicate.
 
-Whether a removal-only rules change needs an incident at all is an open question for the
-maintainer.
+The coordinator accepted this for removal-only changes.
 
 ## Measurement
 
@@ -388,8 +406,8 @@ model.
 1. **Render (deterministic).** A scratch script runs `assemble.py --render` for the main session and
    for the `worker`, `reviewer`, `general-purpose` and `implementer` subagents. It uses an isolated
    `CLAUDE_CONFIG_DIR`, every repo module in `RIGGER_MODULE_DIRS` and an enabled `superpowers` stub,
-   and it prints bytes per section. Expected after: subagent −391 B (−651 B with plan Task 8), and
-   Windows main and subagent −200 B. Main also drops 1,479 B from `lessons.md`. The script
+   and it prints bytes per section. Expected after: subagent −115 B, and Windows main and
+   subagent −200 B. Main drops 1,479 B from `lessons.md` and gains 15 B from `verify-main.md`. The script
    lives in the agent work folder, not in the repo.
 2. **Stub session and eval.** This runs `claude plugin eval --no-publish --trust-plugin` on a
    scratch eval suite (staged with `scripts/eval_stage.py`), with `ANTHROPIC_BASE_URL` pointing at a
@@ -402,9 +420,10 @@ model.
      line from the project's CLAUDE.md is present (expected for `worker`, absent for
      `implementer`). This checks item 1's premise.
    - **(c) the context reminder:** a stream-json session of six prompts in which the stub reports
-     usage at 250k, 260k, 320k, 330k, 410k and 420k. Today the reminder appears in prompts 2 to
-     6. After, it appears in prompt 2 (band 1), prompt 4 (band 2) and prompts 5 and 6 (at or over
-     `--every-from`). Item (c) uses `claude -p
+     usage at 250k, 260k, 320k, 330k, 410k and 420k on replies 1 to 6. Prompt k reads the usage
+     of reply k−1. Today the reminder appears in prompts 2 to 6. After, it appears in prompt 2
+     (250k, band 1), prompt 4 (320k, band 2) and prompt 6 (410k, the every-prompt zone). Prompt 3
+     (260k) and prompt 5 (330k) stay silent, and no prompt reads the 420k. Item (c) uses `claude -p
      --input-format stream-json` rather than `plugin eval`, because an eval case is one prompt.
 
    The stub replies with fixed text, so the run proves what reached the model, not how the model
@@ -414,7 +433,8 @@ model.
 ## Audit findings corrected
 
 - **Harness F3, "4.8k tokens per spawn, up to 1.5k movable".** The render measures 15,779 B (about
-  4.5k tokens). The movable main-only text is 651 B: `scope.md` and `git.md` hold approval guards.
+  4.5k tokens). The movable main-only text is 115 B of rules (plus 260 B of trigger rows):
+  `scope.md` and `git.md` hold approval guards, and the verify steps apply to workers too.
 - **Harness F1, "about 3.5k per brief".** That assumes a paste. The template reads as a pointer, so
   the real cost is 0 to 3.5k tokens, depending on the orchestrator.
 - **Harness F5 hunk.** It implements "silent while fresh and true", not the approved "once per
@@ -429,10 +449,19 @@ model.
 
 ## Estimate
 
-About 11 agent hours for the six items and both measurements, and about 14 with the optional
-trigger-row audience. That is roughly 60 lines of code, 240 lines of tests and 60 lines of rules,
-skill and template text, plus golden-test wording pairs. The plan has the per-task split.
+About 11.5 agent hours for the six items and both measurements. That is roughly 70 lines of code,
+300 lines of tests and 60 lines of rules, skill and template text, plus golden-test wording pairs.
+The plan has the per-task split.
 
 **Simpler version.** Items 1, 3, 4 and 6 (text only), item 2A, and item 5 as approach B, the audit
-hunk with its tests. It takes about 7 agent hours. It drops plan Task 8, and it drops the bounded
-saving of item 5: a session that keeps `false` still pays on every prompt.
+hunk with its tests. It takes about 7 agent hours. It drops the bounded saving of item 5: a session
+that keeps `false` still pays on every prompt.
+
+## Decisions recorded (coordinator)
+
+- The trigger-row audience (item 2C, plan Task 8) is dropped: 260 B per subagent is not worth a
+  change on the risk floor.
+- The rules PRs cite the audits and the measured sizes, and say plainly that no incident motivates
+  them: they only remove or move text.
+- Item 2 moves only the user-addressed screenshot clause. The reference comparison and the hands-on
+  check stay with subagents.
