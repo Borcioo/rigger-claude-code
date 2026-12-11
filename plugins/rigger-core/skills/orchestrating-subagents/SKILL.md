@@ -93,11 +93,13 @@ whose results its turn reports in the foreground; parallel ones go as several Ag
 The orchestrator answers, splits the task or moves it to a stronger model with the last report. A
 failure on the stronger model goes to the user with the diagnosis.
 
-- **Main-session context is the scarce budget.** While planning or orchestrating, send reading whose
-  conclusion you need, not its text (a whole file over ~200 lines, a `--help` or directory dump, an
-  unfamiliar repo), to an `Explore` subagent (a conclusion) or the `mapper` slot's agent (locations only). A brief
-  that starts a session or a multi-task agent repeats this, names each skill with the step it
-  covers and never says to read skills up front.
+- **Delegate a read only when it pays.** A subagent starts cold, re-reads what you already know
+  and returns a summary that drops detail. Read directly what you will act on or quote, and a
+  few files or one search. Send a read to an `Explore` subagent (a conclusion) or the
+  `mapper` slot's agent (locations only) when you need one fact from a large dump, a survey across many
+  files of an unfamiliar repo, or several such surveys at once. A brief that starts a session or
+  a multi-task agent names each skill with the step it covers and never says to read skills up
+  front.
 - Agent type: the `worker` slot for implementation, the `reviewer` slot for review or
   verification (table `## Slots`; an agent's description says when another type fits). Both load skills themselves and can
   use a browser: the brief names the skills the task needs, the browser, if any, and the Risk mark. Set `model` on every dispatch
@@ -111,9 +113,13 @@ failure on the stronger model goes to the user with the diagnosis.
 - Every reviewer brief names a scratch folder outside the reviewed tree for mutant copies and temp
   configs; without one the reviewer runs no mutants.
 - Follow `templates/implementer-brief.md` at the rigger-core plugin root (two folders above this
-  skill's folder). Every brief
-  carries the project's pitfalls list (project CLAUDE.md; create the section if missing), every
-  lesson captured this session, and the exact gate commands. A brief has no Context or Background
+  skill's folder). Every brief carries the exact gate commands and each lesson captured this
+  session that bears on its task (a lesson about a tool or step the brief does not use stays
+  out). The project's pitfalls list (project CLAUDE.md; create the section if missing) goes only
+  into a brief whose reader does not load that CLAUDE.md itself. That covers an agent with
+  `omitClaudeMd` (the default `implementer` slot does this), a `command` slot (an external tool),
+  and an agent or session that starts outside the project (another folder, or a worktree where the
+  project's CLAUDE.md is not tracked). A brief has no Context or Background
   section: every line is an instruction, an input or an output (the template's Plan context field
   carries constraints and stays).
 - Strongest model for security-sensitive work, design, every final review and the review of a
@@ -141,7 +147,7 @@ failure on the stronger model goes to the user with the diagnosis.
   the brief's environment. Still red: the blocker stands; fix it at the source or ask the user
   (inside an approved plan, block that part and list it in the final summary).
   Green after one command or setting: a shortcut or a brief gap; append it to the
-  lessons inbox where the `lessons` slot is filled (`lessons-inbox.md` in the config dir) and put it in the next briefs.
+  lessons inbox where the `lessons` slot is filled (`lessons-inbox.md` in the config dir) and put it in the next briefs it bears on.
 - Check any agent silent for 20+ minutes; when one reports waiting on background work, check at
   once that the process runs and its output is fresh, and again within 20 minutes. A session that
   waits runs one background check that exits on the condition (a Monitor prints only that line)

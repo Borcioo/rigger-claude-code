@@ -1,6 +1,6 @@
 ---
 name: mapper
-description: Finds where code lives before an edit and returns file:line locations only. Read-only, cheap; use it instead of searching the repo yourself.
+description: Finds where code lives before an edit and returns file:line locations only. Read-only. Worth a dispatch for a search across many files or an unfamiliar repo whose text you will not reuse; for one or two files, search yourself.
 model: haiku
 effort: medium
 tools: Read, Grep, Glob, LSP

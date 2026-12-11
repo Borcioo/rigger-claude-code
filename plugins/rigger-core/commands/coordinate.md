@@ -81,8 +81,8 @@ one full gate runs on the machine at a time.
    `standby: ready`, then take your first message from the coordinator as the brief (send it all this
    step lists but the model, fixed at its start); its `standby: ready` note needs no action. A
    session mid-turn receives your message only when that turn ends:
-   everything it must know goes in the brief, and a rule found mid-wave is repeated in the next
-   brief and checked in each report. A build or review brief also names the part's floor hits: its
+   everything it must know goes in the brief, and a rule found mid-wave is repeated in each later
+   brief it bears on and checked in that part's report. A build or review brief also names the part's floor hits: its
    paths that match the project CLAUDE.md's `## Risk floor`, and any class of the tests rule's risk
    floor the part touches; a review brief asks for correctness only. A side session saves its final report as a file in the
    scratch folder its brief names, opening with the STATUS line and the Summary, and ends with five

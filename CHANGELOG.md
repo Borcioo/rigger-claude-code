@@ -28,6 +28,11 @@ format. Releases are tagged `v<version>`.
 - rigger-rules: the request for a screenshot and one question after the hands-on check moves from
   `verify.md` to `verify-main.md`, so subagents (115 B fewer) no longer print it. Anyone who lists
   `verify-main.md` in `HARNESS_RULES_DROP` now also drops the screenshot request.
+- rigger-core: a subagent brief carries the project's pitfalls only when its reader does not load that
+  CLAUDE.md itself (`omitClaudeMd`, a `command` slot, an agent that starts outside the project), and
+  only the session lessons that bear on its task.
+- rigger-core: delegating a read to a subagent is advised only for a large dump, a survey of an
+  unfamiliar repo or several surveys at once; a few files or one search are read directly.
 
 ## [0.10.0] - 2026-12-03
 
