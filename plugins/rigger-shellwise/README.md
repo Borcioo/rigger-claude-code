@@ -13,7 +13,10 @@ fills rigger-core's `shell-guard` slot and fails closed (`failure_mode: closed`)
 - `tools/install/shellwise_install.py` downloads the pinned archive at session start in a detached
   process, checks its hash and the binary's version, and places it under the plugin data folder.
   Until then the session start prints one line and commands run unguarded.
-- `bin/shellwise.sh` is the PreToolUse launcher (Bash and PowerShell): it runs the binary named in
+- The hooks cover Claude's shell calls (`PreToolUse`) and the commands a skill injects as it loads
+  (`PreSkillShellCommand`). Claude Code before 2.1.332 ignores the second, so there a skill's own
+  commands run unguarded. A refused one leaves its reason in the skill text and the skill still loads.
+- `bin/shellwise.sh` is the launcher of both hooks (Bash and PowerShell): it runs the binary named in
   `shellwise/current` as `hook claude-code --config shellwise.toml` and passes its reply through. With no
   binary yet it prints nothing and the command runs.
 - `shellwise.toml` is the integration config the guard runs with: the release's example, with

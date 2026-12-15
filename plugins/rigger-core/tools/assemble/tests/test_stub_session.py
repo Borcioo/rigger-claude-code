@@ -517,6 +517,8 @@ NO_BINARY_LINE = "shellwise: no binary (downloading); commands run unguarded"
 # its marker file. A warn command that prints its marker.
 BREAK = ("safe-edit --run x 2>&1 | head -n 30; echo ran > m3b.txt", "gate-truncated-pipeline", "m3b.txt")
 WARN = ('rm -f "$NOPE_VAR"x.tmp; echo M3W', "dynamic-target")
+# The same for PowerShell: denied as written, harmless and exit 0 when run unguarded.
+PS_BREAK = ("Set-Content m3p.txt ran; if ($false) { git reset --hard }", "git-discard", "m3p.txt")
 # The detached download child must fail closed if the session ever starts one: https goes to a dead port.
 NO_NETWORK = {"HTTPS_PROXY": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
               "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
@@ -592,9 +594,10 @@ class QuietFiles(SimpleHTTPRequestHandler):
         pass
 
 
-def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=TIMEOUT):
+def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=TIMEOUT, command_name=None):
     """One session with `names` from --plugin-dir and as module roots; returns (main-loop request bodies, debug
-    log text). Config and plugin cache are tmp/cfg-<label> and tmp/cache-<label>."""
+    log text). Config and plugin cache are tmp/cfg-<label> and tmp/cache-<label>. With `command_name` the prompt
+    is `/<command_name> <probe word>`."""
     probe = "probe-" + uuid.uuid4().hex
     settings = tmp / "settings.json"
     settings.write_text(json.dumps({"claudeMdExcludes": ["**/CLAUDE.md"]}), encoding="utf-8")
@@ -608,7 +611,8 @@ def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=T
                     RIGGER_MODULE_DIRS=module_dirs(names),
                     HOME=str(tmp), **NO_NETWORK)  # USERPROFILE stays: Store Python derives sys.executable from it
     env.update(extra or {})
-    command = [test.claude, "-p", probe, "--model", "haiku", "--output-format", "stream-json", "--verbose",
+    prompt = "/%s %s" % (command_name, probe) if command_name else probe
+    command = [test.claude, "-p", prompt, "--model", "haiku", "--output-format", "stream-json", "--verbose",
                "--settings", str(settings), "--debug-file", str(debug), "--allowedTools", "Bash"]
     for name in names:
         command += ["--plugin-dir", str(PLUGINS / name)]
@@ -697,6 +701,31 @@ class ShellwiseSessionTests(unittest.TestCase):
         self.assertTrue([t for t in strings(after[0]) if "shellwise: warn %s: " % WARN[1] in t], "the warn note")
         self.assertEqual(len(plugin_hook_lines(debug, "PreToolUse:Bash", "rigger-shellwise")), 2,
                          "shellwise PreToolUse:Bash handler runs")
+
+    def test_a_skills_injected_command_is_denied(self):
+        """PreToolUse never fires for a skill's own `!` commands; PreSkillShellCommand does, from Claude Code 2.1.332."""
+        cases = [("bash", "Bash", BREAK)] + ([("powershell", "PowerShell", PS_BREAK)] if os.name == "nt" else [])
+        for shell, tool, (command, rule, marker) in cases:
+            with self.subTest(shell=shell):
+                label = "skill-" + shell
+                self.install(label)
+                cwd = self.tmp / label
+                skill = cwd / ".claude" / "skills" / "injects"
+                skill.mkdir(parents=True)
+                (skill / "SKILL.md").write_text(
+                    "---\nname: injects\ndescription: test\nallowed-tools: Bash(*), PowerShell(*)\nshell: %s\n---\n"
+                    "allowed: !`echo M3S`\n\ndenied: !`%s`\n" % (shell, command), encoding="utf-8")
+                requests, debug = scripted_session(self, self.tmp, label, GUARDED, [], cwd,
+                                                   {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}, command_name="injects")
+                body = [line.strip() for text in strings(requests[0]) for line in text.splitlines()]
+                self.assertIn("allowed: M3S", body, "the control: the skill's harmless command runs")
+                self.assertFalse((cwd / marker).exists(), "the denied command ran")
+                denied = [line for line in body if line.startswith("denied: ")]
+                self.assertEqual(len(denied), 1, denied)
+                self.assertIn("blocked by hook: shellwise: ", denied[0])
+                self.assertIn(" %s: " % rule, denied[0])
+                self.assertTrue(plugin_hook_lines(debug, "PreSkillShellCommand:" + tool, "rigger-shellwise"),
+                                "shellwise PreSkillShellCommand handler runs")
 
     def test_commit_writes_one_row_from_the_testing_module(self):
         empty = self.tmp / "gitconfig"

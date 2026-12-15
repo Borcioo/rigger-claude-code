@@ -211,6 +211,9 @@ class WiringTests(LauncherCase):
                 {"type": "command", "command": SESSION_START, "timeout": 10}]}],
             "PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [
                 {"type": "command", "command": GUARDED, "timeout": 5}]}],
+            # A skill's injected commands fire no PreToolUse.
+            "PreSkillShellCommand": [{"matcher": "Bash|PowerShell", "hooks": [
+                {"type": "command", "command": GUARDED, "timeout": 5}]}],
         }})
         self.assertNotIn("|| true", GUARDED)
 
