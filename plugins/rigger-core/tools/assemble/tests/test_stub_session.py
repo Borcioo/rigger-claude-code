@@ -702,6 +702,30 @@ class ShellwiseSessionTests(unittest.TestCase):
         self.assertEqual(len(plugin_hook_lines(debug, "PreToolUse:Bash", "rigger-shellwise")), 2,
                          "shellwise PreToolUse:Bash handler runs")
 
+    def skill_session(self, label, shell, text):
+        """One session that loads a skill with `text` as its body; returns (cwd, the first request's lines, debug log)."""
+        cwd = self.tmp / label
+        skill = cwd / ".claude" / "skills" / "injects"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("---\nname: injects\ndescription: test\nallowed-tools: Bash(*), PowerShell(*)\n"
+                                        "shell: %s\n---\n%s" % (shell, text), encoding="utf-8")
+        requests, debug = scripted_session(self, self.tmp, label, GUARDED, [], cwd,
+                                           {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}, command_name="injects")
+        return cwd, [line.strip() for part in strings(requests[0]) for line in part.splitlines()], debug
+
+    def test_an_injected_command_the_guard_cannot_check_in_time_is_refused(self):
+        """Enough injected commands in one skill time their hooks out; a binary slower than the timeout stands in."""
+        root = self.install("slow")
+        slow = self.tmp / "slow-shellwise"
+        slow.write_bytes(b"#!/bin/sh\nsleep 9\n")
+        os.chmod(str(slow), 0o755)
+        (root / "current").write_bytes(str(slow).encode("utf-8") + b"\n")
+        cwd, body, _ = self.skill_session("slow", "bash", "late: !`echo ran > m3t.txt`\n")
+        late = [line for line in body if line.startswith("late: ")]
+        self.assertEqual(len(late), 1, late)
+        self.assertFalse((cwd / "m3t.txt").exists(), "the unchecked command ran")
+        self.assertIn("[not run: ", late[0])
+
     def test_a_skills_injected_command_is_denied(self):
         """PreToolUse never fires for a skill's own `!` commands; PreSkillShellCommand does, from Claude Code 2.1.332."""
         cases = [("bash", "Bash", BREAK)] + ([("powershell", "PowerShell", PS_BREAK)] if os.name == "nt" else [])
@@ -709,15 +733,7 @@ class ShellwiseSessionTests(unittest.TestCase):
             with self.subTest(shell=shell):
                 label = "skill-" + shell
                 self.install(label)
-                cwd = self.tmp / label
-                skill = cwd / ".claude" / "skills" / "injects"
-                skill.mkdir(parents=True)
-                (skill / "SKILL.md").write_text(
-                    "---\nname: injects\ndescription: test\nallowed-tools: Bash(*), PowerShell(*)\nshell: %s\n---\n"
-                    "allowed: !`echo M3S`\n\ndenied: !`%s`\n" % (shell, command), encoding="utf-8")
-                requests, debug = scripted_session(self, self.tmp, label, GUARDED, [], cwd,
-                                                   {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}, command_name="injects")
-                body = [line.strip() for text in strings(requests[0]) for line in text.splitlines()]
+                cwd, body, debug = self.skill_session(label, shell, "allowed: !`echo M3S`\n\ndenied: !`%s`\n" % command)
                 self.assertIn("allowed: M3S", body, "the control: the skill's harmless command runs")
                 self.assertFalse((cwd / marker).exists(), "the denied command ran")
                 denied = [line for line in body if line.startswith("denied: ")]

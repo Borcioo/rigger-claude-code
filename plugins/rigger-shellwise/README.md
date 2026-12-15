@@ -15,7 +15,10 @@ fills rigger-core's `shell-guard` slot and fails closed (`failure_mode: closed`)
   Until then the session start prints one line and commands run unguarded.
 - The hooks cover Claude's shell calls (`PreToolUse`) and the commands a skill injects as it loads
   (`PreSkillShellCommand`). Claude Code before 2.1.332 ignores the second, so there a skill's own
-  commands run unguarded. A refused one leaves its reason in the skill text and the skill still loads.
+  commands run unguarded. A refused one leaves its reason in the skill text and the skill still loads;
+  one the guard could not check in time is refused too, and a warning on one that runs is not shown.
+  Read a skill from someone else before you install it: its author can write `# shellwise: allow` into
+  a command, and the guard accepts the marker.
 - `bin/shellwise.sh` is the launcher of both hooks (Bash and PowerShell): it runs the binary named in
   `shellwise/current` as `hook claude-code --config shellwise.toml` and passes its reply through. With no
   binary yet it prints nothing and the command runs.
