@@ -5,6 +5,14 @@ format. Releases are tagged `v<version>`.
 
 ## [Unreleased]
 
+### Security
+
+- rigger-shellwise: commands a skill injects as it loads (`` !`…` ``) now pass the guard too. They fire
+  no `PreToolUse` hook, so a skill that listed them in `allowed-tools` ran any command unchecked. A
+  command the guard cannot check (a timeout, a crash) is refused. A skill's author can still write the
+  `# shellwise: allow` marker into a command. Needs Claude Code 2.1.332 or later; older versions ignore
+  the new hook and keep the rest of the guard.
+
 ### Changed
 
 - License: Rigger is now MIT-licensed (was GPL-3.0-or-later). The vendored upstream WordPress

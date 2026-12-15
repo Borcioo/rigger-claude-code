@@ -196,7 +196,7 @@ class RealTreeTests(unittest.TestCase):
                    for groups in json.loads(path.read_bytes().decode("utf-8")).get("hooks", {}).values()
                    for group in groups)
         self.assertEqual(len(handlers), want)
-        self.assertEqual(want, 41)
+        self.assertEqual(want, 42)
         keys = {(h.plugin, h.script) for h in handlers}
         self.assertEqual(sorted(keys - set(hl.CASES)), [], "handlers without a case")
         self.assertEqual(sorted(set(hl.CASES) - keys), [], "cases without a handler")
@@ -210,12 +210,14 @@ class RealTreeTests(unittest.TestCase):
         out = "\n".join(lines)
         self.assertEqual(code, 0, out)
         rows = sorted((m.group(2), m.group(3), m.group(4)) for m in (LINE.fullmatch(line) for line in lines) if m)
-        self.assertEqual(rows, [("PreToolUse:Bash|PowerShell", "shellwise.sh", "match"),
+        self.assertEqual(rows, [("PreSkillShellCommand:Bash|PowerShell", "shellwise.sh", "match"),
+                                ("PreSkillShellCommand:Bash|PowerShell", "shellwise.sh", "non-match"),
+                                ("PreToolUse:Bash|PowerShell", "shellwise.sh", "match"),
                                 ("PreToolUse:Bash|PowerShell", "shellwise.sh", "non-match"),
                                 ("SessionStart:startup|clear|compact|resume", "shellwise_install.py:--session-start",
                                  "match")],
                          out)
-        self.assertIn("# hooks measured 2 of 2", lines, out)
+        self.assertIn("# hooks measured 3 of 3", lines, out)
 
 
 if __name__ == "__main__":

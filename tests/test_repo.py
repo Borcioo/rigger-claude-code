@@ -221,10 +221,11 @@ class ManifestTests(unittest.TestCase):
 
 
 HOOK_EVENTS = frozenset(
-    "SessionStart UserPromptSubmit PreToolUse PostToolUse PreCompact PostCompact SubagentStart SubagentStop Stop SessionEnd".split()
+    "SessionStart UserPromptSubmit PreToolUse PreSkillShellCommand PostToolUse PreCompact PostCompact "
+    "SubagentStart SubagentStop Stop SessionEnd".split()
 )
-# Exit 2 from a command hook stops the tool call, the prompt or the compaction.
-EXIT_2_BLOCKS = ("PreToolUse", "UserPromptSubmit", "PreCompact")
+# Exit 2 from a command hook stops the tool call, the skill's command, the prompt or the compaction.
+EXIT_2_BLOCKS = ("PreToolUse", "PreSkillShellCommand", "UserPromptSubmit", "PreCompact")
 FAIL_OPEN_PLUGINS = ("rigger-core", "rigger-testing")
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}"
 ROOT_PATH_RE = re.compile(r'"\$\{CLAUDE_PLUGIN_ROOT\}/([^"]+)"')
@@ -452,7 +453,7 @@ class HookFileTests(unittest.TestCase):
                         self.assertIn(b"can't open file", proc.stderr, "the command never reached Python")
                     checked += 1
         self.assertGreaterEqual(checked, 11)
-        self.assertEqual(guarded, 1)
+        self.assertEqual(guarded, 2)
 
     def test_a_missing_core_check_neither_blocks_nor_prints(self):
         # RV5 M1: a half-written cache without hooks/core_check.sh. sh then exits 127 (Git Bash) or 2 (dash), so
@@ -551,7 +552,7 @@ class DuplicateHookTests(unittest.TestCase):
             for item in self.plugin_handlers()
             if item.source != "plugin rigger-lessons" and item.identity[1] not in RULES_SCRIPTS
         )
-        self.assertEqual(len(names), moved + 22)
+        self.assertEqual(len(names), moved + 23)
         self.assertEqual(names.count("state.py"), 1)
         self.assertEqual(names.count("core_check.sh"), 6)
         self.assertEqual(names.count("weak_test_guard.py"), 2)
@@ -562,7 +563,7 @@ class DuplicateHookTests(unittest.TestCase):
         self.assertEqual(names.count("report_shadow.py"), 1)
         self.assertEqual(names.count("side_session_guard.py"), 3)
         self.assertEqual(names.count("env_check.py"), 2)
-        self.assertEqual(names.count("shellwise.sh"), 1)
+        self.assertEqual(names.count("shellwise.sh"), 2)
         self.assertEqual(names.count("shellwise_install.py"), 1)
 
     def test_the_core_checks_raise_no_duplicate_warning(self):
