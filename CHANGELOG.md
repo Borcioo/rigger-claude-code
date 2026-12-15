@@ -9,9 +9,14 @@ format. Releases are tagged `v<version>`.
 
 - rigger-shellwise: commands a skill injects as it loads (`` !`…` ``) now pass the guard too. They fire
   no `PreToolUse` hook, so a skill that listed them in `allowed-tools` ran any command unchecked. A
-  command the guard cannot check (a timeout, a crash) is refused. A skill's author can still write the
-  `# shellwise: allow` marker into a command. Needs Claude Code 2.1.332 or later; older versions ignore
-  the new hook and keep the rest of the guard.
+  command the guard cannot check (a timeout, a crash) is refused, and once shellwise 0.3.0 is installed
+  the `# shellwise: allow` marker has no effect there. Needs Claude Code 2.1.332 or later; older
+  versions ignore the new hook and keep the rest of the guard.
+- rigger-shellwise: the pinned shellwise is 0.3.0 (was 0.2.0). It reads a script fed to a shell on
+  standard input (`bash <<'EOF'`), denies `git rm -rf` on the whole folder and updates `serde_json`
+  past RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659. The job throttle
+  `while (( $(jobs -rp | wc -l) >= 4 ))` is allowed again. A `shell_guard.shellwise_path` override below
+  0.3.0 is now refused, and commands then run unguarded.
 
 ### Changed
 

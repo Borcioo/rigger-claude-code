@@ -519,6 +519,10 @@ BREAK = ("safe-edit --run x 2>&1 | head -n 30; echo ran > m3b.txt", "gate-trunca
 WARN = ('rm -f "$NOPE_VAR"x.tmp; echo M3W', "dynamic-target")
 # The same for PowerShell: denied as written, harmless and exit 0 when run unguarded.
 PS_BREAK = ("Set-Content m3p.txt ran; if ($false) { git reset --hard }", "git-discard", "m3p.txt")
+# A danger finding with the allow marker: it lifts the denial in Claude's own calls, never in an injected command.
+ALLOW = " # shellwise: allow"
+MARKED = ("echo ran > m3a.txt; if false; then git reset --hard; fi" + ALLOW, "git-discard", "m3a.txt")
+PS_MARKED = (PS_BREAK[0] + ALLOW,) + PS_BREAK[1:]
 # The detached download child must fail closed if the session ever starts one: https goes to a dead port.
 NO_NETWORK = {"HTTPS_PROXY": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
               "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
@@ -728,10 +732,13 @@ class ShellwiseSessionTests(unittest.TestCase):
 
     def test_a_skills_injected_command_is_denied(self):
         """PreToolUse never fires for a skill's own `!` commands; PreSkillShellCommand does, from Claude Code 2.1.332."""
-        cases = [("bash", "Bash", BREAK)] + ([("powershell", "PowerShell", PS_BREAK)] if os.name == "nt" else [])
+        cases = [("bash", "Bash", BREAK), ("bash", "Bash", MARKED)]
+        if os.name == "nt":
+            cases += [("powershell", "PowerShell", PS_BREAK), ("powershell", "PowerShell", PS_MARKED)]
         for shell, tool, (command, rule, marker) in cases:
-            with self.subTest(shell=shell):
-                label = "skill-" + shell
+            marked = command.endswith(ALLOW)
+            with self.subTest(shell=shell, marked=marked):
+                label = "skill-%s-%s" % (shell, marked)
                 self.install(label)
                 cwd, body, debug = self.skill_session(label, shell, "allowed: !`echo M3S`\n\ndenied: !`%s`\n" % command)
                 self.assertIn("allowed: M3S", body, "the control: the skill's harmless command runs")
