@@ -2,7 +2,7 @@
 # PreToolUse and PreSkillShellCommand launcher, sourced by the hook command (`. "$0"`, so $0 is this
 # file's path): execs the shellwise binary named on the one line of $CLAUDE_PLUGIN_DATA/shellwise/current (written by
 # tools/install at session start) as `hook claude-code --config <plugin root>/shellwise.toml`, with
-# the hook's stdin. The binary's stdout is the decision. Its exit code reaches the hook: v0.2.0
+# the hook's stdin. The binary's stdout is the decision. Its exit code reaches the hook: v0.3.0
 # always exits 0, a panic shows as a visible hook error (on PreSkillShellCommand, whose entry sets
 # onFailure block, it refuses the command), and a binary that denies everything is
 # fail-closed, as failure_mode closed declares. No data folder, no `current`, or a line that names no

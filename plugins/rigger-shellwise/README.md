@@ -18,8 +18,7 @@ fills rigger-core's `shell-guard` slot and fails closed (`failure_mode: closed`)
   commands run unguarded. A refused one leaves its reason in the skill text and the skill still loads;
   one the guard could not check (a timeout, a binary that crashes or cannot start) is refused too, and a
   warning on one that runs is not shown.
-  Read a skill from someone else before you install it: its author can write `# shellwise: allow` into
-  a command, and the guard accepts the marker.
+  `# shellwise: allow` has no effect in an injected command, since the skill's author wrote it, not you.
 - `bin/shellwise.sh` is the launcher of both hooks (Bash and PowerShell): it runs the binary named in
   `shellwise/current` as `hook claude-code --config shellwise.toml` and passes its reply through. With no
   binary yet it prints nothing and the command runs.
