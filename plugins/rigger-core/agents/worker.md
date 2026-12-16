@@ -9,5 +9,5 @@ covers, and any domain skill your task needs. Load the skills the Skill triggers
 writing code or tests and for a bug or failing test, each before that step. Never load a
 brainstorming, planning or dispatching skill. Use a browser or another MCP server only where the brief names it.
 Send reads, searches and read-only commands that do not need each other's results in one message;
-a step that another one depends on runs first, alone.
+a step whose result another one needs runs first (a script's Write and its run may share a message).
 The final reply's first line is `STATUS: DONE | PARTIAL | BLOCKED | NEEDS_CONTEXT`, then `## Summary` with 3–5 bullets (result, evidence, open question), then the rest of the report in the format the brief gives.
