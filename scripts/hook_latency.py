@@ -550,6 +550,44 @@ def case_weak_test_guard(ctx: Context, h: Handler) -> List[Variant]:
         expect(b"weak-test-guard: this commit weakens tests")))
 
 
+def case_skill_gate(ctx: Context, h: Handler) -> List[Variant]:
+    # A pinned session whose snapshot names the skills and whose markers go before each run: every run denies.
+    skills = ["rigger-core:git-workflow", "rigger-testing:testing", "rigger-core:orchestrating-subagents"]
+    rows = ["rigger-core.git-workflow", "rigger-core.testing", "rigger-core.orchestrating-subagents"]
+    state = ctx.config / "rigger" / "state"
+    _write(state / (SESSION + ".resolved.json"), json.dumps({
+        "format": 2, "parts": {}, "modules": [], "config": {"effective": {}}, "sections": [], "rows": [], "slots": {},
+        "notices": [], "gates": {row: [skill] for row, skill in zip(rows, skills)}}))
+    tool = tool_of(h)
+
+    def fresh() -> None:
+        for path in state.glob(SESSION + ".*.skill-gate"):
+            path.unlink()
+
+    def transcript(kind: str) -> Path:
+        def build():
+            calls = "".join(json.dumps({"type": "assistant", "message": {"id": "m%d" % i, "content": [
+                {"type": "tool_use", "id": "toolu_gate_%d" % i, "name": "Agent", "input": {}}]}},
+                separators=(",", ":")) + "\n" for i in (1, 2))
+            return _write(ctx.tmp / "transcripts" / ("gate-%s.jsonl" % kind),
+                          ctx.transcript(kind).read_bytes() + calls.encode("utf-8"))
+        return ctx.once("gate-transcript-" + kind, build)
+
+    def call(given: dict, kind: str = "small") -> Callable[[], bytes]:
+        return ctx.stdin(h, {"tool_input": given, "tool_use_id": "toolu_gate_2",
+                             "transcript_path": str(transcript(kind))}, SESSION)
+    if tool == "Agent":
+        hit, miss = {"prompt": "x"}, {"prompt": "x", "subagent_type": "Explore"}
+    elif tool == "Edit":
+        hit, miss = ({"file_path": str(ctx.project / name)} for name in ("test_x.py", "x.py"))
+    elif "commit" in (h.condition or ""):
+        hit, miss = {"command": "git commit -m x"}, {"command": "git log --grep commit"}
+    else:
+        hit, miss = {"command": "gh pr create --fill"}, {"command": "gh pr view 5"}
+    return _sizes(lambda case, kind: Variant(case, call(hit, kind), expect(b'"deny"'), prepare=fresh)) + [
+        Variant("non-match", call(miss), silent, prepare=fresh)]
+
+
 def case_env_check(ctx: Context, h: Handler) -> List[Variant]:
     path = _write(ctx.project / ".claude" / "environments.json", '{"local": 1}\n')
     tool_input = ({"file_path": str(path), "content": '{"local": 1}\n'} if tool_of(h) == "Write"
@@ -681,6 +719,7 @@ CASES = {
     ("rigger-core", "context_guard.py"): case_context_guard,
     ("rigger-core", "side_session_guard.py"): case_side_session_guard,
     ("rigger-core", "env_check.py"): case_env_check,
+    ("rigger-core", "skill_gate.py"): case_skill_gate,
     ("rigger-core", "report_shadow.py"): case_report_shadow,
     ("rigger-lessons", "lessons_start.py"): case_lessons_start,
     ("rigger-lessons", "core_check.sh"): case_core_check,

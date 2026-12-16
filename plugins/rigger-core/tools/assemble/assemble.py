@@ -33,7 +33,7 @@ from discover import (INLINE, INSTALLED, KNOWN, LISTING, PERSONAL, Discovery, _e
                       _Unreadable, discover, root_text)
 from manifest import CORE, SLOT_PATHS, UNSAFE, ManifestError, Module, TriggerRow, load_manifest  # noqa: E402
 from parts import PART_CAP, SESSION_PARTS, SUBAGENT_PARTS, Block, pack  # noqa: E402
-from render import SECOND_TABLE, RenderContext, _slot_target, collect_rows, fits_part, render  # noqa: E402
+from render import SECOND_TABLE, RenderContext, _slot_target, collect_rows, fits_part, render, visible  # noqa: E402
 from sections import slug, split  # noqa: E402
 
 import unicodedata  # noqa: E402
@@ -611,6 +611,7 @@ def _snapshot_data(inputs: Inputs) -> Tuple[dict, List[bytes]]:
     sub = assemble(inputs, "subagent")
     resolved = main.resolved
     modules = [m for m in main.discovery.modules]
+    targets = slots.slot_targets(main.slot_rows)
     return {
         "format": snapshot.SNAPSHOT_FORMAT,
         "parts": {"main": [b.decode("utf-8", "surrogateescape") for b in part_bodies(main, False)],
@@ -618,12 +619,14 @@ def _snapshot_data(inputs: Inputs) -> Tuple[dict, List[bytes]]:
         "modules": [{"name": m.name, "root": root_text(m.root), "origin": m.origin, "marketplace": m.marketplace,
                      "version": _version(m.root)} for m in modules],
         # Slots as resolved, never the plain merge: a value the trust filter dropped is not stored (fail closed).
-        "config": {"effective": dict(resolved.effective, slots=slots.slot_targets(main.slot_rows)),
+        "config": {"effective": dict(resolved.effective, slots=targets),
                    "sources": [[list(path), source] for path, source in sorted(resolved.sources.items())
                                if path[0] != "slots"]},
         "sections": main.sections,
         "rows": [{"id": r.id, "before": r.before, "load": list(r.load), "section": r.section,
                   "requires": list(r.requires)} for r in main.rows],
+        # The skills the printed table shows per row (skill_gate.py reads them): `rows` keeps disabled plugins' entries.
+        "gates": {row.id: entries for row, entries in visible(main.rows, targets, main.discovery.enabled)},
         "slots": slots.as_snapshot(main.slot_rows, main.trusted),
         "notices": main.notices,
         "skip": sorted(skip_set(modules)),

@@ -2,8 +2,8 @@
 
 `triggers` (levels 1-4), `expects` (level 4), `slots` (levels 1-4), `trust` (level 3) and `review`
 (levels 1-4; review_scope reads level 4 itself, at the reviewed diff's base), `lessons` (levels 2-3, read
-by rigger-lessons' lint), `turn_guard` (levels 2-4, read by the Stop hook's turn_guard.py), `load` (levels
-1-4, read by mem_check.py), `shell_guard` (level 3, read by rigger-shellwise's installer), `test_evidence`
+by rigger-lessons' lint), `turn_guard` (levels 2-4, read by the Stop hook's turn_guard.py), `skill_gate`
+(levels 2-4, read by skill_gate.py from the snapshot), `load` (levels 1-4, read by mem_check.py), `shell_guard` (level 3, read by rigger-shellwise's installer), `test_evidence`
 (levels 2-3, read by rigger-testing's Stop shadow), `drift_lint` (levels 2-3, read by drift-lint) and `panel`
 (levels 2-3, read by rigger-panel from the snapshot) apply.
 Every other key set above level 1 is checked for its type and level, then recorded in
@@ -38,6 +38,7 @@ KEYS = {
     "shell_guard": (dict, frozenset((3,))),
     "lessons": (dict, frozenset((2, 3))),
     "turn_guard": (dict, frozenset((2, 3, 4))),
+    "skill_gate": (dict, frozenset((2, 3, 4))),
     "load": (dict, ALL_LEVELS),
     "test_evidence": (dict, frozenset((2, 3))),
     "drift_lint": (dict, frozenset((2, 3))),
@@ -46,7 +47,7 @@ KEYS = {
 
 # Keys with an effect when set above level 1; the others are recorded only (D11, D32).
 ACTIVE_ABOVE_L1 = frozenset(("schema", "triggers", "expects", "slots", "trust", "review", "lessons", "turn_guard",
-                             "load", "shell_guard", "test_evidence", "drift_lint", "panel"))
+                             "skill_gate", "load", "shell_guard", "test_evidence", "drift_lint", "panel"))
 LOAD_MIN_FREE_GB = (0, 1024)  # load.min_free_gb, a number (D80)
 LOAD_HEAVY_AGENTS = (1, 8)  # load.max_heavy_agents, a whole number (D80)
 REVIEW_PATHS_MAX = 50  # review.paths entries per config level (D61)
@@ -251,17 +252,18 @@ def _lessons(value: dict, where: str) -> Tuple[dict, List[str]]:
     return clean, notices
 
 
-def _turn_guard(value: dict, where: str) -> Tuple[dict, List[str]]:
-    """turn_guard.enabled (D89): true or false; a bad value is dropped, so the default (true) stays."""
+def _enabled_only(name: str, value: dict, where: str) -> Tuple[dict, List[str]]:
+    """turn_guard.enabled (D89), skill_gate.enabled: true or false; a bad value is dropped, so the default (true)
+    stays."""
     clean = {}
     notices = []
     for key, item in value.items():
         if key != "enabled":
-            notices.append("rigger: config %s turn_guard key %s unknown; ignored" % (where, _shown(key)))
+            notices.append("rigger: config %s %s key %s unknown; ignored" % (where, name, _shown(key)))
         elif item is None or isinstance(item, bool):
             clean[key] = item
         else:
-            notices.append("rigger: config %s turn_guard.enabled must be true or false; ignored" % where)
+            notices.append("rigger: config %s %s.enabled must be true or false; ignored" % (where, name))
     return clean, notices
 
 
@@ -443,8 +445,8 @@ def validate_level(data: dict, level: int, where: str) -> Tuple[dict, List[str]]
         if key == "lessons":
             value, found = _lessons(value, where)
             notices.extend(found)
-        if key == "turn_guard":
-            value, found = _turn_guard(value, where)
+        if key in ("turn_guard", "skill_gate"):
+            value, found = _enabled_only(key, value, where)
             notices.extend(found)
         if key == "load":
             value, found = _load(value, where)

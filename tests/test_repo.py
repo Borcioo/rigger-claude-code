@@ -416,7 +416,7 @@ class HookFileTests(unittest.TestCase):
         found = [handler for plugin in ("rigger-core", "rigger-testing")
                  for event, _group, handler in hook_handlers(ROOT / "plugins" / plugin / "hooks" / "hooks.json")
                  if event == "PreToolUse"]
-        self.assertEqual(len(found), 6)
+        self.assertEqual(len(found), 12)
         for handler in found:
             self.assertEqual(handler["timeout"], 20)
 
@@ -552,7 +552,7 @@ class DuplicateHookTests(unittest.TestCase):
             for item in self.plugin_handlers()
             if item.source != "plugin rigger-lessons" and item.identity[1] not in RULES_SCRIPTS
         )
-        self.assertEqual(len(names), moved + 23)
+        self.assertEqual(len(names), moved + 29)
         self.assertEqual(names.count("state.py"), 1)
         self.assertEqual(names.count("core_check.sh"), 6)
         self.assertEqual(names.count("weak_test_guard.py"), 2)
@@ -563,6 +563,7 @@ class DuplicateHookTests(unittest.TestCase):
         self.assertEqual(names.count("report_shadow.py"), 1)
         self.assertEqual(names.count("side_session_guard.py"), 3)
         self.assertEqual(names.count("env_check.py"), 2)
+        self.assertEqual(names.count("skill_gate.py"), 6)
         self.assertEqual(names.count("shellwise.sh"), 2)
         self.assertEqual(names.count("shellwise_install.py"), 1)
 

@@ -22,6 +22,12 @@ format. Releases are tagged `v<version>`.
   `while (( $(jobs -rp | wc -l) >= 4 ))` is allowed again. A `shell_guard.shellwise_path` override below
   0.3.0 is now refused, and commands then run unguarded.
 
+### Added
+
+- rigger-core: the skill gate. A main session that commits, opens or merges a pull request, edits a test file or
+  WordPress PHP, or dispatches a second subagent without having loaded the skill its trigger table names is asked once
+  to load it. The repeated call passes. Config key `skill_gate.enabled: false` turns it off.
+
 ### Changed
 
 - License: Rigger is now MIT-licensed (was GPL-3.0-or-later). The vendored upstream WordPress

@@ -18,6 +18,7 @@ tracked file. Data migrations and schema changes are on the floor by class; Rigg
 
 - `plugins/rigger-shellwise/`
 - `plugins/rigger-core/tools/side-session-guard/`
+- `plugins/rigger-core/tools/skill-gate/`
 - `plugins/rigger-core/tools/context-guard/`
 - `plugins/rigger-core/tools/review-scope/`
 - `plugins/rigger-core/tools/slot-check/`

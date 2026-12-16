@@ -42,7 +42,8 @@ later call passes, loaded or not.
 - **Delivered once, at most two messages denied.** When several hooks deny one call, the model gets one reason, so a
   denial may go unseen. Two marker files per gate in `rigger/state/`, made with `O_EXCL` before anything is printed:
   - `<session>.<gate>.done.skill-gate` exists: allow, before the snapshot or the transcript is read.
-  - `<session>.<gate>.asked.skill-gate` holds the `tool_use_id` first denied. A call of the same message is denied too.
+  - `<session>.<gate>.asked.skill-gate` holds the `tool_use_id` first denied. A call of the same message is denied too
+    (one message id, and no answer to the first call before it: a proxy may give every message one id).
     For a later message: the transcript holds our text in an error result, or the skill is loaded: make `done`, allow;
     otherwise make `done` and deny a last time.
   - neither: the skill is loaded: make `done`, allow; otherwise make `asked` and deny.
@@ -83,25 +84,25 @@ the WordPress and agent gates.
 
 **Files:** `tools/assemble/config.py`, `tools/assemble/snapshot.py`, their tests.
 
-- [ ] `skill_gate` next to `turn_guard` in `KEYS` and `ACTIVE_ABOVE_L1`; one shared validator `_enabled_only(key, value, where)`
+- [x] `skill_gate` next to `turn_guard` in `KEYS` and `ACTIVE_ABOVE_L1`; one shared validator `_enabled_only(key, value, where)`
       replaces `_turn_guard`, notices unchanged for `turn_guard`.
-- [ ] `CLEANUP_PATTERNS` gains `*.skill-gate`.
-- [ ] The snapshot stores `gates`, built by the same `render.visible` the table uses; not in `SNAPSHOT_KEYS`. Tested with a
+- [x] `CLEANUP_PATTERNS` gains `*.skill-gate`.
+- [x] The snapshot stores `gates`, built by the same `render.visible` the table uses; not in `SNAPSHOT_KEYS`. Tested with a
       row whose plugin is not enabled and one whose first entry is an empty slot.
-- [ ] Tests: true/false at levels 2 to 4, a bad value and an unknown key dropped with one notice, level 1 refused; an old
+- [x] Tests: true/false at levels 2 to 4, a bad value and an unknown key dropped with one notice, level 1 refused; an old
       `.skill-gate` file deleted, a new one kept.
 
 ### Task 2: The gate
 
 **Files:** `tools/skill-gate/skill_gate.py`, `tools/skill-gate/tests/test_skill_gate.py`.
 
-- [ ] `matched(event) -> List[str]`: gate names for a tool call (a WordPress test file gives `tests` and `wp`).
-- [ ] `Transcript(path, skills)`: one streamed pass that finds loaded skills, delivered gates, the counted Agent calls and
+- [x] `matched(event) -> List[str]`: gate names for a tool call (a WordPress test file gives `tests` and `wp`).
+- [x] `Transcript(path, skills)`: one streamed pass that finds loaded skills, delivered gates, the counted Agent calls and
       the message of each tool call; a line without a needle is not parsed.
-- [ ] `main()`: skip on `agent_id`; per gate the order above; several denials print as one text.
-- [ ] Deny text: `skill-gate[<gates>]: load <skills> with the Skill tool, then repeat this call. Asked once per
+- [x] `main()`: skip on `agent_id`; per gate the order above; several denials print as one text.
+- [x] Deny text: `skill-gate[<gates>]: load <skills> with the Skill tool, then repeat this call. Asked once per
       session; if no skill fits this step, repeat the call as it is.`
-- [ ] Tests through the script with a temp config: each gate denies once and the repeat passes; each way of loading
+- [x] Tests through the script with a temp config: each gate denies once and the repeat passes; each way of loading
       allows; a quoted load does not; `git commit-tree`, `git log --grep commit`, a scratch file, a production `.php`
       outside WordPress, a subagent event allow; first dispatch allows, second denies; two and three Agent calls in one message all denied, an excluded type
       not counted, no `subagent_type`; a denial whose text was not delivered is repeated once; a failed `Skill` call is no
@@ -114,15 +115,15 @@ the WordPress and agent gates.
 **Files:** `hooks/hooks.json`, `tests/test_repo.py`, `tests/test_hook_latency.py`, `scripts/hook_latency.py`, `CLAUDE.md`, core `README.md`,
 `CHANGELOG.md`, `tools/assemble/tests/test_stub_session.py`.
 
-- [ ] Handlers: `Edit|Write`; `Agent`; `Bash` and `PowerShell`, each with `if` `*commit*` and `*gh *pr *`; timeout 10.
-- [ ] `## Risk floor` gains `plugins/rigger-core/tools/skill-gate/`; the handler counts in both tests follow; one latency
+- [x] Handlers: `Edit|Write`; `Agent`; `Bash` and `PowerShell`, each with `if` `*commit*` and `*gh *pr *`; timeout 20.
+- [x] `## Risk floor` gains `plugins/rigger-core/tools/skill-gate/`; the handler counts in both tests follow; one latency
       case per handler, with a pinned session, its snapshot and the markers removed before each run, with a small and a large transcript and a non-match.
-- [ ] Stub sessions: a commit is denied and the reason reaches the next request, no commit exists, the repeated call
+- [x] Stub sessions: a commit is denied and the reason reaches the next request, no commit exists, the repeated call
       commits; the same for a test file through `Write`; a `Skill` call first, then a commit that passes; a second
       `Agent` call is denied; a commit that a second, slower hook denies too is asked for again.
-- [ ] `test_commit_writes_one_row_from_the_testing_module` turns the gate off in its config; run the file with
+- [x] `test_commit_writes_one_row_from_the_testing_module` turns the gate off in its config; run the file with
       `SHELLWISE_ASSETS` set.
-- [ ] Measure: ms per match, non-match and 65 MB transcript; false denials and catches when the finished matchers run
+- [x] Measure: ms per match, non-match and 65 MB transcript; false denials and catches when the finished matchers run
       over the 14 days of transcripts.
 
 **Merge:** alone, on the user's OK.
