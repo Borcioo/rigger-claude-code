@@ -642,9 +642,12 @@ ATTACHMENT_TEXT = {"hook_success": "content", "skill_listing": "content", "agent
 
 def attachment_size(attachment):
     kind = str(attachment.get("type", "?"))
-    if kind not in ATTACHMENT_TEXT:
+    field = ATTACHMENT_TEXT.get(kind, "")
+    if field is None:
+        return 0
+    if field not in attachment:
         return len(json.dumps(attachment, ensure_ascii=False))
-    text = attachment.get(ATTACHMENT_TEXT[kind])
+    text = attachment[field]
     return sum(len(t) for t in (text if isinstance(text, list) else [text]) if isinstance(t, str))
 
 

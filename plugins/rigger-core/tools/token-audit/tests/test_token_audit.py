@@ -279,6 +279,9 @@ def check_prefix_counts_text_once():
             groups = "system 2,000" + (f", attachment {size:,}" if size else ", attachment 0")
             check(f"prefix counts {label} once", ta.build_prefix(path).splitlines()[0],
                   f"chars by group: {groups}; total {2000 + size:,}; tools 0")
+    renamed = {"type": "skill_listing", "text": "x" * 500}
+    check("a listing without its known field counts whole, never 0", ta.attachment_size(renamed),
+          len(json.dumps(renamed)))
 
 
 HAIKU, SONNET = "claude-haiku-5-5", "claude-sonnet-5-5"
