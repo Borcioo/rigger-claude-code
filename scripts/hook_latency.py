@@ -642,6 +642,7 @@ def case_shellwise_install(ctx: Context, h: Handler) -> List[Variant]:
     def prepare() -> None:
         if target:
             binary = _write(Path(install._binary_path(str(root), pin["version"], target)), "placed\n")
+            os.chmod(str(binary), 0o755)   # as the installer places it
             _write(root / "current", str(binary) + "\n")
         _write(root / "lock", json.dumps({"pid": 1, "start": time.time()}))
         if (root / "announced").exists():

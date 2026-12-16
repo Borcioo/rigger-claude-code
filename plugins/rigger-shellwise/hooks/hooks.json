@@ -18,8 +18,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c '[ -f \"$0\" ] || exit 0; . \"$0\"' \"${CLAUDE_PLUGIN_ROOT}/bin/shellwise.sh\"",
-            "timeout": 5
+            "command": "sh -c '[ -f \"$0\" ] || exit 0; . \"$0\"' \"${CLAUDE_PLUGIN_ROOT}/bin/shellwise.sh\" || exit $?",
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       }
@@ -30,8 +31,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c '[ -f \"$0\" ] || exit 0; . \"$0\"' \"${CLAUDE_PLUGIN_ROOT}/bin/shellwise.sh\"",
-            "timeout": 5,
+            "command": "sh -c '[ -f \"$0\" ] || exit 0; . \"$0\"' \"${CLAUDE_PLUGIN_ROOT}/bin/shellwise.sh\" || exit $?",
+            "timeout": 15,
             "onFailure": "block"
           }
         ]

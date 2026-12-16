@@ -35,6 +35,7 @@ import time
 import unittest
 import uuid
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler
 from pathlib import Path
 
@@ -523,6 +524,8 @@ PS_BREAK = ("Set-Content m3p.txt ran; if ($false) { git reset --hard }", "git-di
 ALLOW = " # shellwise: allow"
 MARKED = ("echo ran > m3a.txt; if false; then git reset --hard; fi" + ALLOW, "git-discard", "m3a.txt")
 PS_MARKED = (PS_BREAK[0] + ALLOW,) + PS_BREAK[1:]
+# Seconds a stand-in binary sleeps: well past the timeout of the guard's hooks.
+HANG = 40
 # The detached download child must fail closed if the session ever starts one: https goes to a dead port.
 NO_NETWORK = {"HTTPS_PROXY": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
               "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
@@ -598,10 +601,11 @@ class QuietFiles(SimpleHTTPRequestHandler):
         pass
 
 
-def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=TIMEOUT, command_name=None):
+def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=TIMEOUT, command_name=None,
+                     tools="Bash"):
     """One session with `names` from --plugin-dir and as module roots; returns (main-loop request bodies, debug
     log text). Config and plugin cache are tmp/cfg-<label> and tmp/cache-<label>. With `command_name` the prompt
-    is `/<command_name> <probe word>`."""
+    is `/<command_name> <probe word>`; `tools` goes to --allowedTools."""
     probe = "probe-" + uuid.uuid4().hex
     settings = tmp / "settings.json"
     settings.write_text(json.dumps({"claudeMdExcludes": ["**/CLAUDE.md"]}), encoding="utf-8")
@@ -617,7 +621,7 @@ def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=T
     env.update(extra or {})
     prompt = "/%s %s" % (command_name, probe) if command_name else probe
     command = [test.claude, "-p", prompt, "--model", "haiku", "--output-format", "stream-json", "--verbose",
-               "--settings", str(settings), "--debug-file", str(debug), "--allowedTools", "Bash"]
+               "--settings", str(settings), "--debug-file", str(debug), "--allowedTools", tools]
     for name in names:
         command += ["--plugin-dir", str(PLUGINS / name)]
     server = QuietServer(("127.0.0.1", 0), ScriptHandler)
@@ -636,6 +640,18 @@ def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=T
     test.assertTrue(requests, "no request carries the probe word")
     test.assertFalse([t for t in strings(requests[0]) if ANCESTOR_SENTINEL in t], "a CLAUDE.md above the cwd leaked in")
     return requests, debug.read_text(encoding="utf-8", errors="replace")
+
+
+def skill_session(test, tmp, label, names, shell, text):
+    """One session that loads a skill with `text` as its body; returns (cwd, the first request's lines, debug log)."""
+    cwd = tmp / ("skill-cwd-" + label)
+    skill = cwd / ".claude" / "skills" / "injects"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: injects\ndescription: test\nallowed-tools: Bash(*), PowerShell(*)\n"
+                                    "shell: %s\n---\n%s" % (shell, text), encoding="utf-8")
+    requests, debug = scripted_session(test, tmp, label, names, [], cwd,
+                                       {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}, command_name="injects")
+    return cwd, [line.strip() for part in strings(requests[0]) for line in part.splitlines()], debug
 
 
 @unittest.skipIf(os.environ.get("HARNESS_NO_CLAUDE") == "1", "HARNESS_NO_CLAUDE=1: claude -p not run")
@@ -706,30 +722,6 @@ class ShellwiseSessionTests(unittest.TestCase):
         self.assertEqual(len(plugin_hook_lines(debug, "PreToolUse:Bash", "rigger-shellwise")), 2,
                          "shellwise PreToolUse:Bash handler runs")
 
-    def skill_session(self, label, shell, text):
-        """One session that loads a skill with `text` as its body; returns (cwd, the first request's lines, debug log)."""
-        cwd = self.tmp / label
-        skill = cwd / ".claude" / "skills" / "injects"
-        skill.mkdir(parents=True)
-        (skill / "SKILL.md").write_text("---\nname: injects\ndescription: test\nallowed-tools: Bash(*), PowerShell(*)\n"
-                                        "shell: %s\n---\n%s" % (shell, text), encoding="utf-8")
-        requests, debug = scripted_session(self, self.tmp, label, GUARDED, [], cwd,
-                                           {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}, command_name="injects")
-        return cwd, [line.strip() for part in strings(requests[0]) for line in part.splitlines()], debug
-
-    def test_an_injected_command_the_guard_cannot_check_in_time_is_refused(self):
-        """Enough injected commands in one skill time their hooks out; a binary slower than the timeout stands in."""
-        root = self.install("slow")
-        slow = self.tmp / "slow-shellwise"
-        slow.write_bytes(b"#!/bin/sh\nsleep 9\n")
-        os.chmod(str(slow), 0o755)
-        (root / "current").write_bytes(str(slow).encode("utf-8") + b"\n")
-        cwd, body, _ = self.skill_session("slow", "bash", "late: !`echo ran > m3t.txt`\n")
-        late = [line for line in body if line.startswith("late: ")]
-        self.assertEqual(len(late), 1, late)
-        self.assertFalse((cwd / "m3t.txt").exists(), "the unchecked command ran")
-        self.assertIn("[not run: ", late[0])
-
     def test_a_skills_injected_command_is_denied(self):
         """PreToolUse never fires for a skill's own `!` commands; PreSkillShellCommand does, from Claude Code 2.1.332."""
         cases = [("bash", "Bash", BREAK), ("bash", "Bash", MARKED)]
@@ -740,7 +732,7 @@ class ShellwiseSessionTests(unittest.TestCase):
             with self.subTest(shell=shell, marked=marked):
                 label = "skill-%s-%s" % (shell, marked)
                 self.install(label)
-                cwd, body, debug = self.skill_session(label, shell, "allowed: !`echo M3S`\n\ndenied: !`%s`\n" % command)
+                cwd, body, debug = skill_session(self, self.tmp, label, GUARDED, shell, "allowed: !`echo M3S`\n\ndenied: !`%s`\n" % command)
                 self.assertIn("allowed: M3S", body, "the control: the skill's harmless command runs")
                 self.assertFalse((cwd / marker).exists(), "the denied command ran")
                 denied = [line for line in body if line.startswith("denied: ")]
@@ -799,6 +791,89 @@ class ShellwiseSessionTests(unittest.TestCase):
         self.assertNotIn("shellwise:", tool_result(requests, "toolu_break"))
         self.assertTrue((self.cwd / marker).exists(), "the unguarded command did not run")
         self.assertEqual({name: (root / name).read_bytes() for name in before}, before, "a download child ran")
+
+
+@unittest.skipIf(os.environ.get("HARNESS_NO_CLAUDE") == "1", "HARNESS_NO_CLAUDE=1: claude -p not run")
+class ShellwiseFailureTests(unittest.TestCase):
+    """A shell command whose guard hook times out or fails never runs. A stand-in binary in `current` fails on a
+    command that holds FAIL and passes every other one, so no pinned archive is needed."""
+
+    FAIL = "guard-fails-here"
+    SH = "#!/bin/sh"
+    TIMED_OUT = ": timed out; blocking because onFailure"
+    FAILED = ": failed; blocking because onFailure"
+    # label, tool, the binary's first line, its failure as shell code, the refusal's reason. On Windows sh passes a
+    # signalled child's status on with a low byte of 0, which reads as success; an access violation in the binary
+    # arrives there the same way.
+    CASES = [("hang", "Bash", SH, "sleep %d" % HANG, TIMED_OUT),
+             ("error", "Bash", SH, "exit 101", FAILED),
+             ("signal", "Bash", SH, "kill -SEGV $$", FAILED),
+             ("no-start", "Bash", "#!/no/such/interpreter", "exit 0", FAILED),
+             ("empty", "Bash", None, None, FAILED)]
+    NEVER_PASSES = ("no-start", "empty")   # such a binary checks nothing, so the second command is refused too
+    if os.name == "nt":
+        CASES.append(("hang-powershell", "PowerShell", SH, "sleep %d" % HANG, TIMED_OUT))
+
+    def setUp(self):
+        self.claude = shutil.which("claude")
+        self.assertIsNotNone(self.claude, "claude CLI not on PATH; run_tests.py --no-claude skips this test")
+        self.tmp = Path(tempfile.mkdtemp(prefix="stub-shellwise-fail-"))
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+
+    def stand_in(self, label, first_line, failure):
+        """The scratch folder of `label`, whose session finds a binary that meets FAIL with `failure`."""
+        tmp = self.tmp / label
+        tmp.mkdir()
+        # Git Bash takes an empty file as executable only by its name.
+        binary = tmp / ("shellwise" if first_line else "shellwise.exe")
+        binary.write_bytes(("%s\ncase $(cat) in *%s*) %s ;; esac\n" % (first_line, self.FAIL, failure)).encode("utf-8")
+                           if first_line else b"")
+        os.chmod(str(binary), 0o755)
+        root = tmp / ("cache-" + label) / DATA[0] / (DATA[1] % "rigger-shellwise") / "shellwise"
+        root.mkdir(parents=True)
+        (root / "current").write_bytes(str(binary).encode("utf-8") + b"\n")
+        # A fresh lock: the session start sees another download running and starts none (no network).
+        (root / "lock").write_text(json.dumps({"pid": 0, "start": time.time()}), encoding="utf-8")
+        return tmp
+
+    def session(self, label, tool, first_line, failure):
+        """One session: a command the binary meets with `failure`, then one it passes. Returns (the first command
+        ran, its reply, the second ran, the guard's hook runs)."""
+        tmp = self.stand_in(label, first_line, failure)
+        cwd = tmp / "cwd"
+        cwd.mkdir()
+        write = "echo ran > %s" if tool == "Bash" else "Set-Content %s ran"
+        script = [dict(bash_use("toolu_fail", write % (self.FAIL + ".txt")), name=tool),
+                  dict(bash_use("toolu_pass", write % "passed.txt"), name=tool)]
+        requests, debug = scripted_session(self, tmp, label, ("rigger-core", "rigger-shellwise"), script, cwd,
+                                           {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}, tools="Bash,PowerShell")
+        return ((cwd / (self.FAIL + ".txt")).exists(), tool_result(requests, "toolu_fail") or "",
+                (cwd / "passed.txt").exists(), len(plugin_hook_lines(debug, "PreToolUse:" + tool, "rigger-shellwise")))
+
+    def test_a_command_the_guard_cannot_check_is_refused(self):
+        # At once: each hang lasts as long as the hook's timeout.
+        with ThreadPoolExecutor(len(self.CASES)) as pool:
+            sessions = [(case, pool.submit(self.session, *case[:4])) for case in self.CASES]
+        for (label, _, _, _, reason), done in sessions:
+            with self.subTest(guard=label):
+                ran, reply, passed, hooks = done.result()
+                self.assertEqual(hooks, 2, "shellwise PreToolUse handler runs")
+                self.assertFalse(ran, "the unchecked command ran")
+                self.assertIn(reason, reply)
+                self.assertEqual(passed, label not in self.NEVER_PASSES, "the command the guard passes")
+
+    def test_an_injected_command_the_guard_cannot_check_is_refused(self):
+        """Enough injected commands in one skill time their hooks out."""
+        for label, _, first_line, failure, _ in (case for case in self.CASES if case[1] == "Bash"):
+            with self.subTest(guard=label):
+                tmp = self.stand_in("skill-" + label, first_line, failure)
+                cwd, body, _ = skill_session(self, tmp, "skill-" + label, ("rigger-core", "rigger-shellwise"), "bash",
+                                             "late: !`echo ran > %s.txt`\n\npassed: !`echo M3P`\n" % self.FAIL)
+                late = [line for line in body if line.startswith("late: ")]
+                self.assertEqual(len(late), 1, late)
+                self.assertFalse((cwd / (self.FAIL + ".txt")).exists(), "the unchecked command ran")
+                self.assertIn("[not run: ", late[0])
+                self.assertEqual("passed: M3P" in body, label not in self.NEVER_PASSES, "the command the guard passes")
 
 
 @unittest.skipIf(os.environ.get("HARNESS_NO_CLAUDE") == "1", "HARNESS_NO_CLAUDE=1: claude -p not run")

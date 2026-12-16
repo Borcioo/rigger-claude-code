@@ -22,6 +22,9 @@ HOOKS = PLUGIN / "hooks" / "hooks.json"
 INSTALL_DIR = PLUGIN / "tools" / "install"
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}"
 GUARDED = """sh -c '[ -f "$0" ] || exit 0; . "$0"' "${CLAUDE_PLUGIN_ROOT}/bin/shellwise.sh\""""
+# The outer shell outlives the launcher, so a binary killed by a signal reaches Claude Code as 128+n: under Git Bash
+# sh's own status would have a low byte of 0, which reads as success.
+GUARDED_CALL = GUARDED + " || exit $?"
 SESSION_START = ('sh "${CLAUDE_PLUGIN_ROOT}/bin/py.sh" -S "${CLAUDE_PLUGIN_ROOT}/tools/install/shellwise_install.py"'
                  " --session-start")
 EVENT = json.dumps({"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
@@ -179,6 +182,20 @@ class LauncherTests(LauncherCase):
                         data = self.data_dir(None if current == "absent" else current)
                     self.assertEqual(self.run_hook(shell, root, data), (0, b"", b""))
 
+    def test_an_empty_binary_is_refused(self):
+        """The shell runs an empty file as an empty script with status 0, which Claude Code reads as "allow"."""
+        # Git Bash takes an empty file as executable by its name only; the session start's notice says "refused" for both.
+        for name, mode in (("shellwise.exe", 0o755), ("shellwise", 0o644)):
+            empty = self.stub("bin", name=name)
+            empty.write_bytes(b"")
+            os.chmod(str(empty), mode)
+            data = self.data_dir(str(empty).encode("utf-8") + b"\n")
+            for shell in SHELLS:
+                with self.subTest(shell=shell, name=name):
+                    rc, out, err = self.run_hook(shell, self.plugin_root(), data)
+                    self.assertEqual((rc, out), (1, b""))
+                    self.assertIn(b"shellwise: the binary is empty: ", err)
+
     def test_missing_launcher_exits_zero(self):
         stub = self.stub("bin", reply=DENY)
         data = self.data_dir(str(stub).encode("utf-8") + b"\n")
@@ -210,11 +227,11 @@ class WiringTests(LauncherCase):
             "SessionStart": [{"matcher": "startup|clear|compact|resume", "hooks": [
                 {"type": "command", "command": SESSION_START, "timeout": 10}]}],
             "PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [
-                {"type": "command", "command": GUARDED, "timeout": 5}]}],
+                {"type": "command", "command": GUARDED_CALL, "timeout": 15, "onFailure": "block"}]}],
             # A skill's injected commands fire no PreToolUse. They start all at once, as many as the skill's author
             # wrote, so enough of them time the hooks out: a timeout refuses the command.
             "PreSkillShellCommand": [{"matcher": "Bash|PowerShell", "hooks": [
-                {"type": "command", "command": GUARDED, "timeout": 5, "onFailure": "block"}]}],
+                {"type": "command", "command": GUARDED_CALL, "timeout": 15, "onFailure": "block"}]}],
         }})
         self.assertNotIn("|| true", GUARDED)
 
@@ -242,6 +259,7 @@ class WiringTests(LauncherCase):
         binary = Path(install._binary_path(install._root(str(data)), version, target))
         binary.parent.mkdir(parents=True)
         binary.write_bytes(b"placed\n")
+        os.chmod(str(binary), 0o755)   # as the installer places it
         (data / "shellwise" / "current").write_bytes(str(binary).encode("utf-8") + b"\n")
         # A fresh lock as a net: had the binary read as missing, the handler would start no download either.
         (data / "shellwise" / "lock").write_bytes(json.dumps({"pid": 1, "start": time.time()}).encode("utf-8"))

@@ -54,6 +54,7 @@ TARGETS = {
 BINARY_NAMES = ("shellwise", "shellwise.exe")
 VERSION_LINE = re.compile(r"shellwise (\d+\.\d+\.\d+)")
 NO_BINARY = "shellwise: no binary (%s); commands run unguarded"
+EMPTY_BINARY = "shellwise: the binary is empty (%s); shell commands are refused until it is replaced"
 UNREADABLE = "shellwise: override not read (%s); nothing changed"
 UNREAD_PIN = "shellwise: override not read (%s); %s"
 
@@ -84,6 +85,13 @@ def _root(data_dir):
 
 def _binary_path(root, version, target):
     return os.path.join(root, "v" + version, target, exe_name(target))
+
+
+def _is_empty(path):
+    try:
+        return os.path.getsize(path) == 0
+    except OSError:
+        return False
 
 
 def _read_bytes(path):
@@ -399,7 +407,8 @@ def resolve(data_dir, pin, override, target=None, launch=None):
     root = _root(data_dir)
     path = _binary_path(root, version, target)
     current = (_read_text(os.path.join(root, "current")) or "").strip()
-    if current and os.path.normcase(os.path.abspath(current)) == os.path.normcase(path) and os.path.isfile(path):
+    named = current and os.path.normcase(os.path.abspath(current)) == os.path.normcase(path)
+    if named and os.path.isfile(path) and not _is_empty(path) and (os.name == "nt" or os.access(path, os.X_OK)):
         return Status("ready", version, target, path, "")
     status = _read_status(root)
     if status.get("version") == version and status.get("target") == target and status.get("state") == "failed":
@@ -546,7 +555,9 @@ def _session_start(args, spawn, launch=None):
     elif status.state == "no-asset" or status.reason.startswith("download could not start"):
         _write_status(root, status.version, status.target, status.state, status.reason)
     if status.state not in ("ready", "override"):
-        line = NO_BINARY % status.reason
+        # What the launcher does with the file `current` names: it refuses an empty one.
+        empty = _is_empty((_read_text(os.path.join(root, "current")) or "").strip())
+        line = (EMPTY_BINARY if empty else NO_BINARY) % status.reason
     else:
         key = "%s %s %s" % (status.state, status.version, status.path)
         line = ""
