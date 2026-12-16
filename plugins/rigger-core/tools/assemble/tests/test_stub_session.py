@@ -35,6 +35,7 @@ import time
 import unittest
 import uuid
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler
 from pathlib import Path
 
@@ -523,6 +524,8 @@ PS_BREAK = ("Set-Content m3p.txt ran; if ($false) { git reset --hard }", "git-di
 ALLOW = " # shellwise: allow"
 MARKED = ("echo ran > m3a.txt; if false; then git reset --hard; fi" + ALLOW, "git-discard", "m3a.txt")
 PS_MARKED = (PS_BREAK[0] + ALLOW,) + PS_BREAK[1:]
+# Seconds a stand-in binary sleeps: well past the timeout of the guard's hooks.
+HANG = 40
 # The detached download child must fail closed if the session ever starts one: https goes to a dead port.
 NO_NETWORK = {"HTTPS_PROXY": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
               "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
@@ -598,10 +601,11 @@ class QuietFiles(SimpleHTTPRequestHandler):
         pass
 
 
-def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=TIMEOUT, command_name=None):
+def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=TIMEOUT, command_name=None,
+                     tools="Bash"):
     """One session with `names` from --plugin-dir and as module roots; returns (main-loop request bodies, debug
     log text). Config and plugin cache are tmp/cfg-<label> and tmp/cache-<label>. With `command_name` the prompt
-    is `/<command_name> <probe word>`."""
+    is `/<command_name> <probe word>`; `tools` goes to --allowedTools."""
     probe = "probe-" + uuid.uuid4().hex
     settings = tmp / "settings.json"
     settings.write_text(json.dumps({"claudeMdExcludes": ["**/CLAUDE.md"]}), encoding="utf-8")
@@ -617,7 +621,7 @@ def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=T
     env.update(extra or {})
     prompt = "/%s %s" % (command_name, probe) if command_name else probe
     command = [test.claude, "-p", prompt, "--model", "haiku", "--output-format", "stream-json", "--verbose",
-               "--settings", str(settings), "--debug-file", str(debug), "--allowedTools", "Bash"]
+               "--settings", str(settings), "--debug-file", str(debug), "--allowedTools", tools]
     for name in names:
         command += ["--plugin-dir", str(PLUGINS / name)]
     server = QuietServer(("127.0.0.1", 0), ScriptHandler)
@@ -721,7 +725,7 @@ class ShellwiseSessionTests(unittest.TestCase):
         """Enough injected commands in one skill time their hooks out; a binary slower than the timeout stands in."""
         root = self.install("slow")
         slow = self.tmp / "slow-shellwise"
-        slow.write_bytes(b"#!/bin/sh\nsleep 9\n")
+        slow.write_bytes(b"#!/bin/sh\nsleep %d\n" % HANG)
         os.chmod(str(slow), 0o755)
         (root / "current").write_bytes(str(slow).encode("utf-8") + b"\n")
         cwd, body, _ = self.skill_session("slow", "bash", "late: !`echo ran > m3t.txt`\n")
@@ -799,6 +803,67 @@ class ShellwiseSessionTests(unittest.TestCase):
         self.assertNotIn("shellwise:", tool_result(requests, "toolu_break"))
         self.assertTrue((self.cwd / marker).exists(), "the unguarded command did not run")
         self.assertEqual({name: (root / name).read_bytes() for name in before}, before, "a download child ran")
+
+
+@unittest.skipIf(os.environ.get("HARNESS_NO_CLAUDE") == "1", "HARNESS_NO_CLAUDE=1: claude -p not run")
+class ShellwiseFailureTests(unittest.TestCase):
+    """A shell command whose guard hook times out or fails never runs. A stand-in binary in `current` fails on a
+    command that holds FAIL and passes every other one, so no pinned archive is needed."""
+
+    FAIL = "guard-fails-here"
+    SH = "#!/bin/sh"
+    TIMED_OUT = ": timed out; blocking because onFailure"
+    FAILED = ": failed; blocking because onFailure"
+    # label, tool, the binary's first line, its failure as shell code, the refusal's reason. On Windows sh passes a
+    # signalled child's status on with a low byte of 0, which reads as success; an access violation in the binary
+    # arrives there the same way.
+    CASES = [("hang", "Bash", SH, "sleep %d" % HANG, TIMED_OUT),
+             ("error", "Bash", SH, "exit 101", FAILED),
+             ("signal", "Bash", SH, "kill -SEGV $$", FAILED),
+             ("no-start", "Bash", "#!/no/such/interpreter", "exit 0", FAILED)]
+    if os.name == "nt":
+        CASES.append(("hang-powershell", "PowerShell", SH, "sleep %d" % HANG, TIMED_OUT))
+
+    def setUp(self):
+        self.claude = shutil.which("claude")
+        self.assertIsNotNone(self.claude, "claude CLI not on PATH; run_tests.py --no-claude skips this test")
+        self.tmp = Path(tempfile.mkdtemp(prefix="stub-shellwise-fail-"))
+        self.addCleanup(shutil.rmtree, str(self.tmp), True)
+
+    def session(self, label, tool, first_line, failure):
+        """One session: a command the binary meets with `failure`, then one it passes. Returns (the first command
+        ran, its reply, the second ran, the guard's hook runs)."""
+        tmp = self.tmp / label
+        cwd = tmp / "cwd"
+        cwd.mkdir(parents=True)
+        binary = tmp / "shellwise"
+        binary.write_bytes(("%s\ncase $(cat) in *%s*) %s ;; esac\n" % (first_line, self.FAIL, failure)).encode("utf-8"))
+        os.chmod(str(binary), 0o755)
+        root = tmp / ("cache-" + label) / DATA[0] / (DATA[1] % "rigger-shellwise") / "shellwise"
+        root.mkdir(parents=True)
+        (root / "current").write_bytes(str(binary).encode("utf-8") + b"\n")
+        # A fresh lock: the session start sees another download running and starts none (no network).
+        (root / "lock").write_text(json.dumps({"pid": 0, "start": time.time()}), encoding="utf-8")
+        write = "echo ran > %s" if tool == "Bash" else "Set-Content %s ran"
+        script = [dict(bash_use("toolu_fail", write % (self.FAIL + ".txt")), name=tool),
+                  dict(bash_use("toolu_pass", write % "passed.txt"), name=tool)]
+        requests, debug = scripted_session(self, tmp, label, ("rigger-core", "rigger-shellwise"), script, cwd,
+                                           {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}, tools="Bash,PowerShell")
+        return ((cwd / (self.FAIL + ".txt")).exists(), tool_result(requests, "toolu_fail") or "",
+                (cwd / "passed.txt").exists(), len(plugin_hook_lines(debug, "PreToolUse:" + tool, "rigger-shellwise")))
+
+    def test_a_command_the_guard_cannot_check_is_refused(self):
+        # At once: each hang lasts as long as the hook's timeout.
+        with ThreadPoolExecutor(len(self.CASES)) as pool:
+            sessions = [(case, pool.submit(self.session, *case[:4])) for case in self.CASES]
+        for (label, _, _, _, reason), done in sessions:
+            with self.subTest(guard=label):
+                ran, reply, passed, hooks = done.result()
+                self.assertEqual(hooks, 2, "shellwise PreToolUse handler runs")
+                self.assertFalse(ran, "the unchecked command ran")
+                self.assertIn(reason, reply)
+                # A binary that cannot start checks nothing, so there the second command is refused too.
+                self.assertEqual(passed, label != "no-start", "the command the guard passes")
 
 
 @unittest.skipIf(os.environ.get("HARNESS_NO_CLAUDE") == "1", "HARNESS_NO_CLAUDE=1: claude -p not run")

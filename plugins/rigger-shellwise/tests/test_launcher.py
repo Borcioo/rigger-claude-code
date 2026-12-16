@@ -22,6 +22,9 @@ HOOKS = PLUGIN / "hooks" / "hooks.json"
 INSTALL_DIR = PLUGIN / "tools" / "install"
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}"
 GUARDED = """sh -c '[ -f "$0" ] || exit 0; . "$0"' "${CLAUDE_PLUGIN_ROOT}/bin/shellwise.sh\""""
+# The outer shell outlives the launcher, so a binary killed by a signal reaches Claude Code as 128+n: under Git Bash
+# sh's own status would have a low byte of 0, which reads as success.
+GUARDED_CALL = GUARDED + " || exit $?"
 SESSION_START = ('sh "${CLAUDE_PLUGIN_ROOT}/bin/py.sh" -S "${CLAUDE_PLUGIN_ROOT}/tools/install/shellwise_install.py"'
                  " --session-start")
 EVENT = json.dumps({"session_id": "s1", "hook_event_name": "PreToolUse", "tool_name": "Bash",
@@ -210,11 +213,11 @@ class WiringTests(LauncherCase):
             "SessionStart": [{"matcher": "startup|clear|compact|resume", "hooks": [
                 {"type": "command", "command": SESSION_START, "timeout": 10}]}],
             "PreToolUse": [{"matcher": "Bash|PowerShell", "hooks": [
-                {"type": "command", "command": GUARDED, "timeout": 5}]}],
+                {"type": "command", "command": GUARDED_CALL, "timeout": 15, "onFailure": "block"}]}],
             # A skill's injected commands fire no PreToolUse. They start all at once, as many as the skill's author
             # wrote, so enough of them time the hooks out: a timeout refuses the command.
             "PreSkillShellCommand": [{"matcher": "Bash|PowerShell", "hooks": [
-                {"type": "command", "command": GUARDED, "timeout": 5, "onFailure": "block"}]}],
+                {"type": "command", "command": GUARDED, "timeout": 15, "onFailure": "block"}]}],
         }})
         self.assertNotIn("|| true", GUARDED)
 

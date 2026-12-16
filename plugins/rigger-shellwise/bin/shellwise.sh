@@ -3,9 +3,10 @@
 # file's path): execs the shellwise binary named on the one line of $CLAUDE_PLUGIN_DATA/shellwise/current (written by
 # tools/install at session start) as `hook claude-code --config <plugin root>/shellwise.toml`, with
 # the hook's stdin. The binary's stdout is the decision. Its exit code reaches the hook: v0.3.0
-# always exits 0, a panic shows as a visible hook error (on PreSkillShellCommand, whose entry sets
-# onFailure block, it refuses the command), and a binary that denies everything is
-# fail-closed, as failure_mode closed declares. No data folder, no `current`, or a line that names no
+# always exits 0, and any other status (a panic, a binary that cannot start) refuses the command, as a
+# timeout does: both entries set onFailure block. A signal's status reads as 0 under Git Bash, so the
+# PreToolUse entry ends in `|| exit $?`; the other entry lacks it and lets that command run. A binary
+# that denies everything is fail-closed, as failure_mode closed declares. No data folder, no `current`, or a line that names no
 # executable file: exit 0 with no output, so the command runs unguarded (exit 2 would deny every call).
 # Keep this file POSIX (dash, bash 3.2, busybox) and free of awk.
 
