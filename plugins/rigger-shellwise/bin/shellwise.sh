@@ -16,11 +16,12 @@ binary=
 IFS= read -r binary <"$current" || :   # a last line without a newline still sets binary
 cr=$(printf '\r')
 binary=${binary%"$cr"}
-[ -f "$binary" ] && [ -x "$binary" ] || exit 0
+[ -f "$binary" ] || exit 0
 if [ ! -s "$binary" ]; then
   printf 'shellwise: the binary is empty: %s\n' "$binary" >&2
   exit 1
 fi
+[ -x "$binary" ] || exit 0
 
 case $0 in
   */*) here=${0%/*} ;;

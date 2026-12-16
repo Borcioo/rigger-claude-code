@@ -184,14 +184,17 @@ class LauncherTests(LauncherCase):
 
     def test_an_empty_binary_is_refused(self):
         """The shell runs an empty file as an empty script with status 0, which Claude Code reads as "allow"."""
-        empty = self.stub("bin", name="shellwise.exe")   # Git Bash takes an empty file as executable by its name only
-        empty.write_bytes(b"")
-        data = self.data_dir(str(empty).encode("utf-8") + b"\n")
-        for shell in SHELLS:
-            with self.subTest(shell=shell):
-                rc, out, err = self.run_hook(shell, self.plugin_root(), data)
-                self.assertEqual((rc, out), (1, b""))
-                self.assertIn(b"shellwise: the binary is empty: ", err)
+        # Git Bash takes an empty file as executable by its name only; the session start's notice says "refused" for both.
+        for name, mode in (("shellwise.exe", 0o755), ("shellwise", 0o644)):
+            empty = self.stub("bin", name=name)
+            empty.write_bytes(b"")
+            os.chmod(str(empty), mode)
+            data = self.data_dir(str(empty).encode("utf-8") + b"\n")
+            for shell in SHELLS:
+                with self.subTest(shell=shell, name=name):
+                    rc, out, err = self.run_hook(shell, self.plugin_root(), data)
+                    self.assertEqual((rc, out), (1, b""))
+                    self.assertIn(b"shellwise: the binary is empty: ", err)
 
     def test_missing_launcher_exits_zero(self):
         stub = self.stub("bin", reply=DENY)

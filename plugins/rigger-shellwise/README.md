@@ -25,7 +25,7 @@ fills rigger-core's `shell-guard` slot and fails closed (`failure_mode: closed`)
   is gone or not executable (an antivirus quarantine, for example, with no notice until the next session start), or
   the launcher is missing. It also runs when the binary exits 0 with no reply or one that is not valid JSON, and on
   Windows when something kills the hook's own shell. The session start downloads a missing, empty or (on macOS and
-  Linux) not executable binary again.
+  Linux) not executable binary again; a refused `shellwise_path` override is not replaced, and commands run unguarded.
 - If the guard fails on every call, Claude has no shell. To run unguarded at once, delete `shellwise/current` in the
   plugin data folder (`~/.claude/plugins/data/rigger-shellwise-rigger/`); the next start, clear, resume or
   compaction can bring the same binary back. To switch it off for good, run

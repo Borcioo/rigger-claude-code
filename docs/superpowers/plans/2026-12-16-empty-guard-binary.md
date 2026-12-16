@@ -28,4 +28,9 @@ another session that just placed a good binary.
       empty and not-executable files, the notice text.
 - [ ] README lists the killed hook shell; `shellwise.toml` no longer calls 5 s the host's timeout.
 
+- [ ] Review follow-up: the launcher tests for an empty file before the exec bit, so it and the notice agree; the
+      fixture of `scripts/hook_latency.py` gets the exec bit the installer sets.
+
+**Left open:** `assemble.py`'s slot report still shows an empty binary as ready until the next session start.
+
 **Estimate:** 1 hour, 15 lines of code, 35 of tests. **Simpler version:** README text only; it leaves the gap open.
