@@ -39,16 +39,35 @@ later call passes, loaded or not.
   (`<command-name>`), or a `Read` of its `SKILL.md`; a call counts only with a result that is not an error. Names
   compare without the plugin prefix. The deny text lists every
   skill of the row that is not loaded, so the company's git skill is named too.
-- **At most two denials per gate.** When several hooks deny one call, the model gets one reason, so a denial may go
-  unseen. The hooks of one message run before the transcript holds its calls, and in parallel, so the count lives in
-  empty files in `rigger/state/`, made with `O_EXCL` before anything is printed:
-  - `<session>.<gate>.done.skill-gate` exists: allow, before the snapshot or the transcript is read.
-  - `<session>.agents.first.skill-gate` is made by the first counted dispatch, which passes.
-  - The skill is loaded, or an error result in the transcript holds our text: make `done`, allow.
-  - Otherwise make `asked`, or `done` when `asked` is there, and deny; neither can be made: allow.
-  - So a third such call of one message runs. Holding it needs state about the message, which the transcript does not
-    have in time.
-  - `snapshot.cleanup` deletes markers and snapshots after 14 days, so a session that old may be asked again.
+- **Denied until the reason reached the model.** When several hooks deny one call, the model gets one reason, so a
+  denial may go unseen. Calls of one message cannot react to each other's denial. So a denial counts as delivered only
+  when an error result in the transcript holds our text and its call belongs to another message than the current call.
+  A message is the pair (`message.id`, `requestId`) of an assistant line. Per gate, in this order:
+  1. `<session>.<gate>.done.skill-gate` exists: allow, before the snapshot or the transcript is read.
+  2. `agents` only: the dispatch that makes `<session>.agents.first.skill-gate` is allowed.
+  3. The skill is loaded: make `done`, allow.
+  4. A denial was delivered in another message, both messages known: make `done`, allow.
+  5. A denial is in the transcript, but the current call's message or the denied call's is not known: deny if this call
+     makes `<session>.<gate>.again.skill-gate`, else allow. A repeat that streams is so asked at most once more.
+  6. Otherwise deny if this call makes one of `<session>.<gate>.<0 to 11>.skill-gate`, else allow.
+- **Why 12:** the bound only stops an endless denial (a proxy that repeats ids, another hook that hides every reason).
+  It must hold every call of one message: the widest of 14 days held 9. A call that matches both `if` filters runs the
+  gate twice and uses two; it needs no rule of its own, as both processes deny and nothing is marked `done`.
+- Every marker is an empty file made with `O_EXCL` before anything is printed; one that cannot be made allows.
+  `snapshot.cleanup` deletes markers and snapshots after 14 days, so a session that old may be asked again.
+- The message lookup is a second pass over the transcript, made only when a denial of ours is in it. A repeat that
+  passes makes `done`, so it happens about once per gate.
+
+**Measured** (Claude Code 2.1.334 against the stub, three runs per pacing; real main transcripts of 14 days)
+
+- The lines of a message reach the transcript together, when the message ends. A hook of an earlier call of a message
+  that still streams finds nothing of that message, its own call included (the line came 1.5 and 3.0 s later). The last
+  call, and every call when the message arrives at once, finds its own line at the start. So a single repeated call
+  takes step 4. Step 5 covers other versions and a repeat that is not the last call of its message.
+- First gated message of a session with three or more calls of one gate: agents 21 of 212, tests 14 of 138, wp 13 of 70,
+  git 0 of 349. So siblings have to be held, not let through after two.
+- 258,251 calls in 120,917 messages: no call under two messages, no message with two `requestId`s, none without one.
+
 - **Fails open:** any error prints nothing and the wiring ends in `|| true`, without `onFailure`.
 - **Off switch:** config `skill_gate.enabled: false`, levels 2 to 4, read from the snapshot, so from the next new or cleared session.
 - **No gate in a forked session** until a compaction writes its snapshot.
@@ -99,8 +118,8 @@ the WordPress and agent gates.
 - [x] `matched(event) -> List[str]`: gate names for a tool call (a WordPress test file gives `tests` and `wp`).
 - [x] `Transcript(path, skills)`: one streamed pass that finds loaded skills and delivered gates; a line without a needle is not parsed.
 - [x] `main()`: skip on `agent_id`; per gate the order above; several denials print as one text.
-- [x] Deny text: `skill-gate[<gates>]: load <skills> with the Skill tool, then repeat this call. Asked once per
-      session; if no skill fits this step, repeat the call as it is.`
+- [x] Deny text: `skill-gate[<gates>]: load <skills> with the Skill tool, then repeat this call. If no skill fits this
+      step, repeat the call as it is.`
 - [x] Tests through the script with a temp config: each gate denies once and the repeat passes; each way of loading
       allows; a quoted load does not; `git commit-tree`, `git log --grep commit`, a scratch file, a production `.php`
       outside WordPress, a subagent event allow; first dispatch allows, second denies; the count holds with nothing in the transcript, an excluded type
@@ -125,4 +144,30 @@ the WordPress and agent gates.
 - [x] Measure: ms per match, non-match and 65 MB transcript; false denials and catches when the finished matchers run
       over the 14 days of transcripts.
 
-**Merge:** alone, on the user's OK.
+### Task 4: After the second review
+
+Findings: a sibling's denial counted as delivered (Important), one call that matches both filters spent both denials
+(Important), and tests, claims and missed commands below.
+
+- [ ] `skill_gate.py`: the order above. `Transcript` keeps the ids of denied calls per gate; `messages(path, ids)` is the
+      second pass: assistant lines only, first one wins, an id that is not a string is unknown.
+- [ ] Stub: `sse` gives every message its own id; a script entry may be a list of blocks (one message) and the handler
+      can pause between blocks. Session tests, each with both pacings where it says so:
+      three commits in one message, none runs, the repeat commits (both); four test-file writes in one message, none
+      runs (at once); two commits with a pause, the second does not run (paced); `git commit && gh pr create` whose reason another hook hides is asked for
+      again; `gh.exe pr new` starts the gate.
+- [ ] Unit rows: steps 4 to 6 with the message known and unknown on each side; the same `message.id` with another
+      `requestId` is another message; a user line or a line of another type that quotes a call is no message; 12 denials, then allow;
+      numbered marker, `again` and `done` that cannot be made; two handlers of one call both deny and the next call is denied.
+- [ ] `test_parallel_hooks…`: every child's stdin is closed before any output is read. Red run: `made is not None`.
+- [ ] Commands: `.lower()` back for the program name, with a test; `*gh* pr *` in both `if`s, so `gh.exe` starts the gate;
+      `git -C ${DIR} commit`, `git commit>log`, `2>/dev/null git commit`, `[string]$x = git commit`, `$r.out = git commit`
+      and `$m += git commit` recognised. Known limit, in the README: `$'…\'…'` quoting.
+- [ ] Linear reader: here-string pieces are joined once, assignments are skipped by index; both shapes join the time test.
+- [ ] `gates`: assert `shown` where module rows alone overflow the part, and `gates` where the main and the subagent table
+      differ. Red runs: `printed(high, line=False)` → `build`, `main.shown` → `sub.shown`.
+- [ ] README, CHANGELOG, the docstring and the latency cases follow. `scripts/sweep.py` on every changed file before the gate.
+- [ ] The commit's `Test-change:` trailer names the tests the fix round removed: the same-message rule, the two-handler test,
+      the `done`-failure case, and what replaces each.
+
+**Merge:** alone
