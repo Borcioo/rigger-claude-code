@@ -72,6 +72,9 @@ tokens spent carrying it. Rows with zero use come first, sorted by cost.
 - [ ] `build_prefix` counts hook text twice (`content` and `stdout`): count it once. Transcripts without a
       request shape and hooks logged without a name are reported as unknown, with their count.
 
+Result: built and run, not shipped. Over 30 days unused servers and plugins are 0.2% of all cost and everything
+the report can attribute is 5.9%, too little for 750 lines. Only the `prefix` double-count fix ships.
+
 ### Task 4: Explain the two open pools
 
 Read-only analysis, no repo change. Hand-classify about 100 consecutive single shell calls, and profile
@@ -86,4 +89,5 @@ is observed for 14 days, not proved by a test; it is removed if the share of suc
 ### Task 5: Before and after
 
 - [ ] One table: guard cases, skill size, and the start report's totals on the owner's machine.
-- [ ] The owner decides the compaction window (it fires about 33k below the setting) and the unused servers.
+- [ ] The owner decides the compaction window. It fires about 33k below the setting, and a per-model value
+      (`modelSettings.<model>.autoCompactWindow`) wins over the general one.
