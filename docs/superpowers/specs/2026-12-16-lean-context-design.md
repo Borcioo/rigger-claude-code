@@ -21,26 +21,27 @@ Costs are effective tokens at billed weights (cache read 0.1, 1-hour write 2.0, 
 | Rigger's own rules in it (2026-12-11 render) | about 8k main, 4.5k subagent |
 | Automatic compaction, p50 | at 367k; the next request starts at 130k |
 | Skills re-attached after a compaction | p50 42k characters, p90 94k |
-| Foreground calls that sleep | 47.5 h of 151 h of tool time: gate 23 h, agent output 19 h, CI 6 h |
+| Foreground calls that sleep over 20 s | 55 h of 151 h of tool time, 37 h without overlaps; 1.6% of cost |
 | shellwise `PreToolUse` timeouts | 6 since 2026-12-03; the command ran in all 6 |
 
-Claude Code re-attaches only the first 5,000 tokens of each skill after a compaction, 25,000 in all
-(its skills documentation). Skills longer than that lose their end in long sessions.
+Claude Code re-attaches only the first part of each skill after a compaction (5,000 tokens by its
+documentation, 20,000 characters in every cut observed). Of Rigger's skills only `windows-dev-env` is
+longer: it was cut in all 73 re-attachments and lost its last sections.
 
 ## Goals
 
-1. A shell command never runs because the guard timed out or failed.
-2. Rigger's agents start smaller: tools and servers their role does not use leave the first request.
-3. Every Rigger skill and command body fits the 5,000-token re-attach limit, rules that prevent
-   damage first.
-4. The owner can see what each MCP server and plugin costs at start next to how often it is used.
-5. A session waits through a background notification, not a foreground sleep.
-6. A project can keep a tested recipe for driving its app, and a report says how strong its proof is.
+1. A shell command never runs because a guard that started then timed out or crashed. Known gap, kept
+   on purpose: with no binary installed yet, or no launcher, the command runs unguarded.
+2. `windows-dev-env` fits the re-attach limit, rules that prevent damage first.
+3. The owner can see what each MCP server and plugin costs at start next to how often it is used.
+4. The two open cost pools, consecutive single shell calls (up to 18.5% of cost) and the ten most
+   expensive sessions (53% of main cost), are explained before anything is built for them.
 
 ## Non-goals
 
-- Hook speed (about 3.5 h in 14 days over all plugins) and a rule to batch read-only calls (about 3%
-  of cost at most).
+- Hook speed (about 3.5 h in 14 days over all plugins).
+- Dropped after review: smaller agents (about 1% of cost, and a tool could go missing), a change to
+  in-turn waiting (a Rigger turn guard asks for it on purpose), a verification skill (separate proposal).
 - New orchestrator code. `coord_state.py` and `session_watch.py` stay as they are.
 - Changing the owner's settings, MCP servers or plugins. Task 7 proposes them with numbers.
 - The rules benchmark, which is on hold.
@@ -56,8 +57,8 @@ days.
 - **A. Lower the compaction window only.** Simulated saving 13% of main cost at 250k. It is one
   setting, but with a 130k restart it compacts far more often and is the owner's setting. Proposed,
   not the core.
-- **B. Cut what each request carries, then propose the window (chosen).** At a 90k restart the same
-  window saves 22%. Each part is measurable without a model.
+- **B. Fix what is broken, report what costs, propose the window (chosen).** Each 10k tokens less in the
+  main prefix saves about 3% of main cost; most of the prefix is the owner's configuration.
 - **C. Install pstack beside Rigger.** It brings its own mode, review and autonomy rules, some of
   which contradict this repo's approvals. Rejected; single ideas are taken with attribution.
 
@@ -73,6 +74,5 @@ days.
 
 ## Estimate
 
-About 9 agent hours; 250 lines of code, 350 of tests, 200 of new skill text, about 45 KB of skill text
-rearranged. **Simpler version:** goals 1, 2 and 4 only, about 4 hours; it drops the re-attach fix, the
-waiting change and the verification skill.
+About 4 agent hours; 150 lines of code, 250 of tests, 5 KB of skill text moved. **Simpler version:** goal 1
+alone, about 1.5 hours.
