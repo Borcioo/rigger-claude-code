@@ -43,7 +43,7 @@ longer: it was cut in all 73 re-attachments and lost its last sections.
 - Dropped after review: smaller agents (about 1% of cost, and a tool could go missing), a change to
   in-turn waiting (a Rigger turn guard asks for it on purpose), a verification skill (separate proposal).
 - New orchestrator code. `coord_state.py` and `session_watch.py` stay as they are.
-- Changing the owner's settings, MCP servers or plugins. Task 7 proposes them with numbers.
+- Changing the owner's settings, MCP servers or plugins. Task 5 proposes them with numbers.
 - The rules benchmark, which is on hold.
 
 ## Anti-goals

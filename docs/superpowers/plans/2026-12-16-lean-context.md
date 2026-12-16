@@ -78,6 +78,11 @@ Read-only analysis, no repo change. Hand-classify about 100 consecutive single s
 the requests of the ten most expensive sessions by purpose. Output: share of cost that one scripted
 command or one batched call could replace, with examples in general words. Below 5% of cost: no follow-up.
 
+Result: no scripted command reaches 2% of cost (landing a pull request: at most 1.3% since 4 December).
+Independent calls sent one by one are the only pool above 2% (ceiling about 5 to 7%, likely 0.7 to 4.2%),
+and subagents do it most. Follow-up built here: one sentence in `worker.md` and `reviewer.md`. Its effect
+is observed for 14 days, not proved by a test; it is removed if the share of such pairs does not fall.
+
 ### Task 5: Before and after
 
 - [ ] One table: guard cases, skill size, and the start report's totals on the owner's machine.
