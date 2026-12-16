@@ -28,27 +28,27 @@ later call passes, loaded or not.
 | `git` | Bash/PowerShell: `git … commit`, `gh … pr create`, `gh … pr merge` at a command position, outside quotes and heredocs | `rigger-core.git-workflow` |
 | `tests` | Edit/Write of `test_*.py`, `*_test.py`, `*_test.go`, `*.test.*`/`*.spec.*` (js, ts, jsx, tsx), `*Test.php` | `rigger-core.testing` |
 | `wp` | Edit/Write of `*.php` under `wp-content/`, or under `plugins/<name>/` or `themes/<name>/` | `rigger-wp.rigger-wp-traps` |
-| `agents` | an Agent call while the transcript holds two or more, siblings in the same message included; `Explore`, `fork`, `claude-code-guide` and `web-fetch` are neither counted nor gated | `rigger-core.orchestrating-subagents` |
+| `agents` | every Agent call after the first; `Explore`, `fork`, `claude-code-guide` and `web-fetch` are neither counted nor gated |
 
 - A file outside a git working tree (no `.git` in any parent) is scratch: no gate.
 - **Skill names** come from the session snapshot (`rigger/state/<session>.resolved.json`), from a new optional key
-  `gates`: row id to the skills the printed table shows for it. The stored `rows` are not enough: they keep entries of
+  `gates`: row id to the skills the table printed for it, after its size limit. The stored `rows` are not enough: they keep entries of
   plugins that are not enabled, which the table drops. So company rows, personal rows, slot changes and `requires`
   hold. No snapshot, no key or no such row: no gate.
 - **Loaded** means the main transcript holds, for the row's first skill, a `Skill` call, a typed `/<skill>`
   (`<command-name>`), or a `Read` of its `SKILL.md`; a call counts only with a result that is not an error. Names
   compare without the plugin prefix. The deny text lists every
   skill of the row that is not loaded, so the company's git skill is named too.
-- **Delivered once, at most two messages denied.** When several hooks deny one call, the model gets one reason, so a
-  denial may go unseen. Two marker files per gate in `rigger/state/`, made with `O_EXCL` before anything is printed:
+- **At most two denials per gate.** When several hooks deny one call, the model gets one reason, so a denial may go
+  unseen. The hooks of one message run before the transcript holds its calls, and in parallel, so the count lives in
+  empty files in `rigger/state/`, made with `O_EXCL` before anything is printed:
   - `<session>.<gate>.done.skill-gate` exists: allow, before the snapshot or the transcript is read.
-  - `<session>.<gate>.asked.skill-gate` holds the `tool_use_id` first denied. A call of the same message is denied too
-    (one message id, and no answer to the first call before it: a proxy may give every message one id).
-    For a later message: the transcript holds our text in an error result, or the skill is loaded: make `done`, allow;
-    otherwise make `done` and deny a last time.
-  - neither: the skill is loaded: make `done`, allow; otherwise make `asked` and deny.
-  - A marker that cannot be made: allow. `snapshot.cleanup` deletes markers and snapshots after 14 days, so a session
-    that old may be asked again.
+  - `<session>.agents.first.skill-gate` is made by the first counted dispatch, which passes.
+  - The skill is loaded, or an error result in the transcript holds our text: make `done`, allow.
+  - Otherwise make `asked`, or `done` when `asked` is there, and deny; neither can be made: allow.
+  - So a third such call of one message runs. Holding it needs state about the message, which the transcript does not
+    have in time.
+  - `snapshot.cleanup` deletes markers and snapshots after 14 days, so a session that old may be asked again.
 - **Fails open:** any error prints nothing and the wiring ends in `|| true`, without `onFailure`.
 - **Off switch:** config `skill_gate.enabled: false`, levels 2 to 4, read from the snapshot, so from the next new or cleared session.
 - **No gate in a forked session** until a compaction writes its snapshot.
@@ -78,7 +78,7 @@ the WordPress and agent gates.
 - A snapshot of another format, or rows of another shape → allow.
 - A quoted `Skill` call inside a tool result or a user's text is not a load.
 - Windows paths with `\`, `\\wsl.localhost\…`, a relative `file_path`.
-- A 65 MB transcript stays well under the 10 s timeout, and is read at most twice per gate, plus once for a first Agent call.
+- A 65 MB transcript stays well under the 10 s timeout, and is read at most three times per gate.
 
 ### Task 1: Config key and cleanup
 
@@ -87,7 +87,7 @@ the WordPress and agent gates.
 - [x] `skill_gate` next to `turn_guard` in `KEYS` and `ACTIVE_ABOVE_L1`; one shared validator `_enabled_only(key, value, where)`
       replaces `_turn_guard`, notices unchanged for `turn_guard`.
 - [x] `CLEANUP_PATTERNS` gains `*.skill-gate`.
-- [x] The snapshot stores `gates`, built by the same `render.visible` the table uses; not in `SNAPSHOT_KEYS`. Tested with a
+- [x] The snapshot stores `gates`, filled where `render._fitted_table` prints; not in `SNAPSHOT_KEYS`. Tested with a
       row whose plugin is not enabled and one whose first entry is an empty slot.
 - [x] Tests: true/false at levels 2 to 4, a bad value and an unknown key dropped with one notice, level 1 refused; an old
       `.skill-gate` file deleted, a new one kept.
@@ -97,14 +97,13 @@ the WordPress and agent gates.
 **Files:** `tools/skill-gate/skill_gate.py`, `tools/skill-gate/tests/test_skill_gate.py`.
 
 - [x] `matched(event) -> List[str]`: gate names for a tool call (a WordPress test file gives `tests` and `wp`).
-- [x] `Transcript(path, skills)`: one streamed pass that finds loaded skills, delivered gates, the counted Agent calls and
-      the message of each tool call; a line without a needle is not parsed.
+- [x] `Transcript(path, skills)`: one streamed pass that finds loaded skills and delivered gates; a line without a needle is not parsed.
 - [x] `main()`: skip on `agent_id`; per gate the order above; several denials print as one text.
 - [x] Deny text: `skill-gate[<gates>]: load <skills> with the Skill tool, then repeat this call. Asked once per
       session; if no skill fits this step, repeat the call as it is.`
 - [x] Tests through the script with a temp config: each gate denies once and the repeat passes; each way of loading
       allows; a quoted load does not; `git commit-tree`, `git log --grep commit`, a scratch file, a production `.php`
-      outside WordPress, a subagent event allow; first dispatch allows, second denies; two and three Agent calls in one message all denied, an excluded type
+      outside WordPress, a subagent event allow; first dispatch allows, second denies; the count holds with nothing in the transcript, an excluded type
       not counted, no `subagent_type`; a denial whose text was not delivered is repeated once; a failed `Skill` call is no
       load; `echo 'git commit'`, `rg "git commit"` and a heredoc allow; unknown row, missing snapshot,
       unsafe session id, unwritable state folder, broken stdin allow with no output; switch off allows; company row

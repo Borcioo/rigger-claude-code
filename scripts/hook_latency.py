@@ -563,19 +563,10 @@ def case_skill_gate(ctx: Context, h: Handler) -> List[Variant]:
     def fresh() -> None:
         for path in state.glob(SESSION + ".*.skill-gate"):
             path.unlink()
-
-    def transcript(kind: str) -> Path:
-        def build():
-            calls = "".join(json.dumps({"type": "assistant", "message": {"id": "m%d" % i, "content": [
-                {"type": "tool_use", "id": "toolu_gate_%d" % i, "name": "Agent", "input": {}}]}},
-                separators=(",", ":")) + "\n" for i in (1, 2))
-            return _write(ctx.tmp / "transcripts" / ("gate-%s.jsonl" % kind),
-                          ctx.transcript(kind).read_bytes() + calls.encode("utf-8"))
-        return ctx.once("gate-transcript-" + kind, build)
+        _write(state / (SESSION + ".agents.first.skill-gate"), "")
 
     def call(given: dict, kind: str = "small") -> Callable[[], bytes]:
-        return ctx.stdin(h, {"tool_input": given, "tool_use_id": "toolu_gate_2",
-                             "transcript_path": str(transcript(kind))}, SESSION)
+        return ctx.stdin(h, {"tool_input": given, "transcript_path": str(ctx.transcript(kind))}, SESSION)
     if tool == "Agent":
         hit, miss = {"prompt": "x"}, {"prompt": "x", "subagent_type": "Explore"}
     elif tool == "Edit":

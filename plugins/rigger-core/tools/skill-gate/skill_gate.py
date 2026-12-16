@@ -1,23 +1,25 @@
 """PreToolUse hook: a main session loads the skill a step calls for before it takes that step.
 
 The first commit or pull request command, test-file edit, WordPress PHP edit and second subagent dispatch of a
-session are denied once when the skill of the matching trigger row is not loaded; the reason names the skills.
-When several hooks deny one call the model gets one reason, so a later call is denied once more if the transcript
-shows the reason was never delivered. After that the gate stays silent, loaded or not.
+session are denied when the skill of the matching trigger row is not loaded; the reason names the skills. A later call
+passes once the transcript shows the reason reached the model. When several hooks deny one call the model gets one
+reason, so an undelivered one is given once more: at most two denials per gate. Calls of one message run their hooks
+before the transcript holds them all, so the gate counts with its own files, and a third call of the message may run.
 
 The skills come from the session snapshot (assemble.py, key `gates`), so a disabled plugin, a company row and a slot
-change hold. Two markers per gate under <config dir>/rigger/state/ keep the count, each made before anything is
-printed: `asked` (the first denied tool_use_id) and `done`. Anything missing, unreadable or unwritable allows the
-call. Never gated: a subagent, a session without a snapshot, config `skill_gate.enabled: false` (levels 2 to 4).
+change hold. Empty marker files per gate under <config dir>/rigger/state/ keep the count, each made before anything is
+printed: `first` (agents: one dispatch went through), `asked` and `done`. Anything missing, unreadable or unwritable
+allows the call. Never gated: a subagent, a session without a snapshot, config `skill_gate.enabled: false` (levels
+2 to 4).
 """
 
+import bisect
 import json
 import os
 import re
 import sys
-import time
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Mapping, Optional, Set
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "assemble"))
 
@@ -35,27 +37,46 @@ DELIVERED = re.compile(r"skill-gate\[([a-z,]+)\]: load ")
 FREE_AGENTS = frozenset(("Explore", "fork", "claude-code-guide", "web-fetch"))
 TEST_FILE = re.compile(r"test_.*\.py|.*_test\.(?:py|go)|.*\.(?:test|spec)\.[cm]?[jt]sx?|.*Test\.php", re.DOTALL)
 WP_FILE = re.compile(r"/(?:wp-content|(?:plugins|themes)/[^/]+)/(?:.*/)?[^/]+\.php\Z", re.DOTALL)
-HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*(['\"\\]?)(\w+)")
-HERE_STRING = re.compile(r"@(['\"])[ \t]*\n.*?\n\1@", re.DOTALL)
+HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*['\"\\]?([\w.-]+)")
 SEPARATOR = re.compile(r"[;&|\n(){}]+")
 ASSIGNMENT = re.compile(r"\w+=.*", re.DOTALL)
+PS_ASSIGNMENT = re.compile(r"\$[\w:]+(?:\s*=\s*|\Z)")
 PREFIXES = frozenset(("if", "then", "else", "elif", "while", "until", "do", "!", "time", "env", "sudo", "command"))
 VALUE_OPTIONS = frozenset(("-C", "-c", "--git-dir", "--work-tree", "--namespace", "-R", "--repo"))
 
 
 # --- which gates a call reaches ---------------------------------------------------------------------------
 
-def _without_heredocs(text: str) -> str:
+def _next(places: Dict[str, List[int]], key: str, at: int) -> Optional[int]:
+    """The first line from `at` on that ends the block `key`."""
+    lines = places.get(key, [])
+    found = bisect.bisect_left(lines, at)
+    return lines[found] if found < len(lines) else None
+
+
+def _without_blocks(text: str, powershell: bool) -> str:
+    """`text` without heredoc bodies, or with each PowerShell here-string as one `Q`."""
     lines = text.split("\n")
+    places = {}  # type: Dict[str, List[int]]
+    for at, line in enumerate(lines):
+        places.setdefault(line[:2] if powershell else line.strip(), []).append(at)
     kept = []  # type: List[str]
     at = 0
     while at < len(lines):
-        kept.append(lines[at])
+        line = lines[at]
         at += 1
-        for match in HEREDOC.finditer(kept[-1]):
-            end = next((i for i in range(at, len(lines)) if lines[i].strip() == match.group(2)), None)
+        if powershell:
+            opened = line.rstrip()
+            end = _next(places, opened[-1] + "@", at) if opened.endswith(("@'", '@"')) else None
             if end is not None:
-                at = end + 1
+                lines[end] = opened[:-2] + "Q" + lines[end][2:]
+                at = end
+                continue
+        else:
+            for match in HEREDOC.finditer(line):
+                end = _next(places, match.group(1), at)
+                at = at if end is None else end + 1
+        kept.append(line)
     return "\n".join(kept)
 
 
@@ -94,22 +115,22 @@ def _after_options(words: List[str]) -> List[str]:
 
 
 def commits(command: str, powershell: bool) -> bool:
-    """True when `command` runs `git commit`, `gh pr create` or `gh pr merge` outside quotes and heredocs."""
+    """True when `command` runs `git commit`, `gh pr create` (`new`) or `gh pr merge` outside quotes and heredocs."""
     if "commit" not in command and "pr" not in command:
         return False
-    text = command.replace("\r\n", "\n")
-    text = HERE_STRING.sub("Q", text) if powershell else _without_heredocs(text)
+    text = _without_blocks(command.replace("\r\n", "\n"), powershell)
     for part in SEPARATOR.split(_unquoted(text, "`" if powershell else "\\")):
-        words = part.split()
+        words = (PS_ASSIGNMENT.sub("", part.strip(), count=1) if powershell else part).split()
         while words and (words[0] in PREFIXES or ASSIGNMENT.fullmatch(words[0])):
             words = words[1:]
         if not words:
             continue
-        name = words[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+        name = words[0].replace("\\", "/").rsplit("/", 1)[-1]
         rest = _after_options(words[1:])
         if name in ("git", "git.exe") and rest[:1] == ["commit"]:
             return True
-        if name in ("gh", "gh.exe") and rest[:1] == ["pr"] and _after_options(rest[1:])[:1] in (["create"], ["merge"]):
+        if name in ("gh", "gh.exe") and rest[:1] == ["pr"] \
+                and _after_options(rest[1:])[:1] in (["create"], ["new"], ["merge"]):
             return True
     return False
 
@@ -126,7 +147,7 @@ def _in_git_tree(path: str) -> bool:
 
 
 def matched(event: dict) -> List[str]:
-    """The gates this tool call reaches; `agents` still depends on how many dispatches the transcript holds."""
+    """The gates this tool call reaches; `agents` lets the first dispatch through."""
     tool, given = event.get("tool_name"), event.get("tool_input")
     if not isinstance(given, dict):
         return []
@@ -172,22 +193,16 @@ def _result_text(block: dict) -> str:
 class Transcript:
     """One pass over the main transcript. A line that holds none of the needles is not parsed."""
 
-    def __init__(self, path: str, skills: Set[str], ids: Set[str]):
+    def __init__(self, path: str, skills: Set[str]):
         self.skills = skills  # bare names
-        self.ids = ids  # tool calls whose message is wanted
         self.loaded = set()  # type: Set[str]
         self.delivered = set()  # type: Set[str]
-        self.agents = set()  # type: Set[str]
-        self.message = {}  # type: Dict[str, str]
-        self.results = set()  # type: Set[str]  answers to `ids` read so far
-        self.before = {}  # type: Dict[str, Set[str]]  per call of `ids`: the answers that came before it
         self.pending = {}  # type: Dict[str, str]
         names = [s.encode("utf-8") for s in skills]
         sources = (b'"Skill"', b"<command-name>", b"SKILL.md")
-        always = [b"skill-gate[", b'"Agent"', b'"Task"'] + [i.encode("utf-8") for i in ids]
         with open(path, "rb") as lines:
             for line in lines:
-                if any(n in line for n in always) or any(i.encode("utf-8") in line for i in self.pending) \
+                if b"skill-gate[" in line or any(i.encode("utf-8") in line for i in self.pending) \
                         or (any(s in line for s in sources) and any(n in line for n in names)):
                     self._record(line)
 
@@ -205,21 +220,16 @@ class Transcript:
             if not isinstance(block, dict):
                 continue
             if record.get("type") == "assistant" and block.get("type") == "tool_use":
-                self._use(block, message.get("id"))
+                self._use(block)
             elif record.get("type") == "user" and block.get("type") == "tool_result":
                 self._result(block)
             elif record.get("type") == "user" and block.get("type") == "text":
                 self._typed(block.get("text"))
 
-    def _use(self, block: dict, message: object) -> None:
+    def _use(self, block: dict) -> None:
         call, name, given = block.get("id"), block.get("name"), block.get("input")
         if not isinstance(call, str) or not isinstance(given, dict):
             return
-        if call in self.ids and isinstance(message, str):
-            self.message[call] = message
-            self.before[call] = set(self.results)
-        if name in ("Agent", "Task") and given.get("subagent_type") not in FREE_AGENTS:
-            self.agents.add(call)
         skill = None
         if name == "Skill" and isinstance(given.get("skill"), str):
             skill = bare(given["skill"])
@@ -234,20 +244,12 @@ class Transcript:
         call = block.get("tool_use_id")
         if not isinstance(call, str):
             return
-        if call in self.ids:
-            self.results.add(call)
         skill = self.pending.pop(call, None)
         if skill is not None and not failed:
             self.loaded.add(skill)
         if failed:
             for match in DELIVERED.finditer(_result_text(block)):
                 self.delivered.update(match.group(1).split(","))
-
-    def together(self, first: str, call: str) -> bool:
-        """True when one message holds both calls: one id, and no answer to `first` before `call` (an API
-        proxy may give every message one id, and the gate would deny for ever)."""
-        return first in self.message and self.message[first] == self.message.get(call) \
-            and first not in self.before[call]
 
     def _typed(self, text: object) -> None:
         if isinstance(text, str) and text.lstrip().startswith("<command-"):
@@ -261,58 +263,34 @@ class Transcript:
 class Markers:
     def __init__(self, config: Path, session: str, gate: str):
         base = str(snapshot.state_dir(config) / ("%s.%s" % (session, gate)))
-        self.asked, self.done = base + ".asked.skill-gate", base + ".done.skill-gate"
+        self.first, self.asked, self.done = ("%s.%s.skill-gate" % (base, name) for name in ("first", "asked", "done"))
 
     @staticmethod
-    def make(path: str, text: str = "") -> Optional[bool]:
+    def make(path: str) -> Optional[bool]:
         """True: made here; False: it was there; None: it cannot be made."""
         try:
-            handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
         except FileExistsError:
             return False
         except OSError:
             return None
-        try:
-            os.write(handle, text.encode("utf-8"))
-        finally:
-            os.close(handle)
         return True
 
-    def asked_for(self) -> Optional[str]:
-        """The tool call first denied; None when none was. A hook of the same message may be writing it now."""
-        for _ in range(10):
-            try:
-                text = Path(self.asked).read_bytes().decode("utf-8", "replace")
-            except FileNotFoundError:
-                return None
-            if text:
-                return text
-            time.sleep(0.02)
-        return ""
 
-
-def _denies(markers: Markers, gate: str, skills: List[str], call: str, seen: Transcript) -> bool:
-    if gate == "agents" and (call not in seen.agents or len(seen.agents) < 2):
-        return False
-    if bare(skills[0]) in seen.loaded:
+def _denies(markers: Markers, gate: str, skills: List[str], seen: Transcript) -> bool:
+    if bare(skills[0]) in seen.loaded or gate in seen.delivered:
         markers.make(markers.done)
         return False
-    first = markers.asked_for()
-    if first is None:
-        made = markers.make(markers.asked, call)
-        if made is not False:
-            return made is True
-        first = markers.asked_for()
-    if first == call or seen.together(first, call):
-        return True
-    made = markers.make(markers.done)
-    return made is True and gate not in seen.delivered
+    made = markers.make(markers.asked)
+    if made is False:
+        made = markers.make(markers.done)
+    return made is True
 
 
 def decide(event: dict, config: Path) -> Optional[str]:
     """The denial's text, or None to say nothing."""
-    call, session = event.get("tool_use_id"), event.get("session_id")
-    if event.get("agent_id") or not isinstance(call, str) or not call:
+    session = event.get("session_id")
+    if event.get("agent_id"):
         return None
     gates = matched(event)
     if not gates or snapshot.snapshot_path(config, session) is None:
@@ -323,23 +301,27 @@ def decide(event: dict, config: Path) -> Optional[str]:
     if data is None:
         return None
     skills = {gate: wanted(data, gate) for gate in gates}
-    gates = [gate for gate in gates if skills[gate]]
+    gates = [gate for gate in gates if skills[gate]
+             and (gate != "agents" or markers[gate].make(markers[gate].first) is False)]
     if not gates:
         return None
-    ids = {call} | {first for first in (markers[gate].asked_for() for gate in gates) if first}
-    seen = Transcript(event["transcript_path"], {bare(s) for gate in gates for s in skills[gate]}, ids)
-    denied = [gate for gate in gates if _denies(markers[gate], gate, skills[gate], call, seen)]
+    seen = Transcript(event["transcript_path"], {bare(s) for gate in gates for s in skills[gate]})
+    denied = [gate for gate in gates if _denies(markers[gate], gate, skills[gate], seen)]
     if not denied:
         return None
     missing = dict.fromkeys(s for gate in denied for s in skills[gate] if bare(s) not in seen.loaded)
     return TEXT % (",".join(denied), " and ".join("`%s`" % s for s in missing))
 
 
+def config_root(environ: Mapping[str, str]) -> Path:
+    value = environ.get("CLAUDE_CONFIG_DIR", "")
+    return Path(value) if value else Path.home() / ".claude"
+
+
 def main() -> int:
     try:
         event = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-        value = os.environ.get("CLAUDE_CONFIG_DIR", "")
-        text = decide(event, Path(value) if value else Path.home() / ".claude")
+        text = decide(event, config_root(os.environ))
     except Exception as error:  # fails open: a broken gate never blocks work
         sys.stderr.write("skill-gate: %s; the call is allowed\n" % type(error).__name__)
         return 0

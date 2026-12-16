@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -92,11 +93,17 @@ class MatchTests(Base):
                "gh -R o/r pr create", "gh pr -R o/r merge 5 --squash", "git add . && gh pr merge 7",
                "cat <<'EOF' > m && git commit -F m\nit's\nEOF", "cat <<EOF\ndon't\nEOF\ngit commit",
                "git commit -m \"$(cat <<'EOF'\nsay \"hi\"\nEOF\n)\"", "git.exe commit",
-               "echo 'a\\'; git commit", "git \\\r\n  commit"]
+               "echo 'a\\'; git commit", "cat <<<EOF\ngit commit\nEOF", "cat <<\\EOF\nit's\nEOF\ngit commit",
+               "cat <<END-X\nit's\nEND-X\ngit commit", "cat m | git commit -F -", "{ git commit; }",
+               "true & git commit", "echo a#b; git commit", "git --git-dir d commit", "git --work-tree d commit",
+               "git --namespace n commit", "gh --repo o/r pr create", "gh.exe pr new",
+               "cat <<A <<B\nit's\nA\nit's\nB\ngit commit", "git \\\r\n  commit"]
         no = ["git commit-tree x", "git log --grep commit", "echo 'git commit'", 'rg "git commit"', "echo git commit",
               "cat <<EOF\ngit commit\nEOF", "cat <<-'X'\n\tgit commit\n\tX", "# git commit", "git status # git commit",
               "gh pr view 5", "gh pr checks", "gh issue create", "git show HEAD:commit", "git merge-base a b", "",
               "echo \"a\ngit commit\""]
+        yes += [word + " git commit" for word in ("if", "then", "else", "elif", "while", "until", "do", "!", "time",
+                                                  "env", "sudo", "command")]
         for command, want in [(c, True) for c in yes] + [(c, False) for c in no]:
             with self.subTest(command=command):
                 self.assertEqual(skill_gate.commits(command, False), want)
@@ -105,10 +112,22 @@ class MatchTests(Base):
         cases = [("git add .; git commit -m 'C:\\'", True), ("Set-Content 'C:\\'; git commit -m \"a\"", True),
                  ("git commit -F - @'\nx\n'@", True), ("$m = @'\nit's\ngit commit\n'@", False),
                  ("$m = @\"\nit's\n\"@; git commit", True), ("Write-Output `\"; git commit", True),
-                 ("Write-Output 'git commit'", False)]
+                 ("Write-Output 'git commit'", False), ("$x = git commit -m a 2>&1", True),
+                 ("$env:A='b'; $u = gh pr create --fill", True), ("$x=git commit", True),
+                 ("$m = @\"\nsay \"hi\ngit commit\n\"@", False), ("$m = @'\nit's\n'@; git commit", True),
+                 ("if ($y) {git commit}", True), ("$m = @'\nit's\n'@ + @'\nit's\n'@; git commit", True)]
         for command, want in cases:
             with self.subTest(command=command):
                 self.assertEqual(skill_gate.commits(command, True), want)
+
+    def test_hostile_input_is_read_in_linear_time(self):
+        # 400,000 characters: one scan of the rest per opener would take minutes.
+        for text, powershell in (("<<a " * 100000 + "commit", False), ("<<a\n" * 100000 + "commit", False),
+                                 ("@'\n" * 130000 + "commit", True), ("$a=" * 130000 + "commit", True)):
+            with self.subTest(text=text[:4]):
+                start = time.perf_counter()
+                skill_gate.commits(text, powershell)
+                self.assertLess(time.perf_counter() - start, 5)
 
     def test_files(self):
         cases = {
@@ -116,7 +135,7 @@ class MatchTests(Base):
             "a.spec.jsx": ["tests"], "a.test.mjs": ["tests"], "FooTest.php": ["tests"],
             "a.py": [], "contest.py": [], "latest.ts": [], "a.test.md": [], "Contest.txt": [], "src/a.php": [],
             "plugins/a/b.php": ["wp"], "themes/a/inc/b.php": ["wp"], "wp-content/mu-plugins/x.php": ["wp"],
-            "plugins/a/b.js": [], "plugins/b.php": [], "plugins/a/tests/FooTest.php": ["tests", "wp"],
+            "plugins/a/b.js": [], "plugins/b.php": [], "plugins/a/b.php.txt": [], "plugins/a/tests/FooTest.php": ["tests", "wp"],
         }
         for path, want in cases.items():
             for tool in ("Edit", "Write"):
@@ -137,7 +156,6 @@ class MatchTests(Base):
 
 class DecideTests(Base):
     def test_each_gate_asks_once(self):
-        agents = [use("a0", "Agent", "m0", prompt="x"), result("a0")]
         cases = [
             ("git", [], "Bash", {"command": "git commit"}, GIT_ASK),
             ("git", [], "PowerShell", {"command": "git commit"}, GIT_ASK),
@@ -145,18 +163,21 @@ class DecideTests(Base):
              "`rigger-testing:testing` and `superpowers:test-driven-development`" + ASK),
             ("wp", [], "Edit", {"file_path": str(self.repo / "plugins/a/b.php")},
              "skill-gate[wp]: load `rigger-wp:rigger-wp-traps`" + ASK),
-            ("agents", agents, "Agent", {"prompt": "y"},
+            ("agents", [], "Agent", {"prompt": "y"},
              "skill-gate[agents]: load `rigger-core:orchestrating-subagents`" + ASK),
         ]
         for gate, before, tool, given, text in cases:
             with self.subTest(gate=gate, tool=tool):
                 self.fresh()
                 first = before + [use("c1", tool, "m1", **given)]
+                if gate == "agents":
+                    self.assertIsNone(self.decide(tool, "c0", **given), "the first dispatch")
                 self.lines(*first)
                 self.assertEqual(self.decide(tool, **given), text)
                 self.lines(*(first + [result("c1", text, True), use("c2", tool, "m2", **given)]))
                 self.assertIsNone(self.decide(tool, "c2", **given))
-                self.assertEqual(self.markers(), ["s1.%s.asked.skill-gate" % gate, "s1.%s.done.skill-gate" % gate])
+                self.assertEqual(self.markers(), ["s1.%s.%s.skill-gate" % (gate, name) for name in (
+                    ("asked", "done", "first") if gate == "agents" else ("asked", "done"))])
                 self.transcript.unlink()  # a closed gate never opens the transcript
                 self.assertIsNone(self.decide(tool, "c3", **given))
                 self.lines()
@@ -220,60 +241,39 @@ class DecideTests(Base):
                 self.lines(use("c1", "Bash", "m1"), record, use("c2", "Bash", "m2"))
                 self.assertEqual(self.commit("c2"), GIT_ASK)
 
-    def test_calls_of_one_message_are_all_denied(self):
-        both = [use("c1", "Bash", "m1"), use("c2", "Bash", "m1")]
-        self.lines(*both)
-        self.assertEqual([self.commit("c1"), self.commit("c1"), self.commit("c2")], [GIT_ASK] * 3)
-        self.lines(*(both + [result("c1", GIT_ASK, True)]))
-        self.assertEqual(self.commit("c2"), GIT_ASK)
-        self.assertEqual(self.markers(), ["s1.git.asked.skill-gate"])
+    def test_at_most_two_denials_whatever_the_transcript_holds(self):
+        # Calls of one message run their hooks before the transcript holds them; a proxy may repeat every id.
+        for call in ("c%d", "c"):
+            with self.subTest(call=call):
+                self.fresh()
+                got = [self.commit(call % i if "%" in call else call) for i in range(5)]
+                self.assertEqual(got, [GIT_ASK, GIT_ASK, None, None, None])
 
-    def test_one_call_seen_by_two_handlers_is_denied_by_both(self):
-        # `git commit && gh pr create` matches two `if` filters; the transcript may not hold the call yet.
-        self.assertEqual([self.commit(), self.commit()], [GIT_ASK] * 2)
-        self.assertEqual(self.markers(), ["s1.git.asked.skill-gate"])
+    def test_parallel_hooks_deny_twice(self):
+        data = json.dumps(self.event("Bash", command="git commit")).encode("utf-8")
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config))
+        running = [subprocess.Popen([sys.executable, "-I", "-S", str(SCRIPT)], stdin=subprocess.PIPE, env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(6)]
+        for proc in running:
+            proc.stdin.write(data)
+        out = [proc.communicate(timeout=60) for proc in running]
+        self.assertEqual((sum(b'"deny"' in o for o, _ in out), {e for _, e in out}), (2, {b""}))
 
     def test_a_reason_delivered_through_a_sibling_counts(self):
         both = [use("c1", "Bash", "m1"), use("c2", "Bash", "m1")]
-        self.lines(*both)
         self.commit()
         self.lines(*(both + [result("c1", "another hook's reason", True), result("c2", GIT_ASK, True)]))
         self.assertIsNone(self.commit("c3"))
 
-    def test_a_marker_is_made_once(self):
-        path = skill_gate.Markers(self.config, "s1", "git").asked
-        self.assertEqual([skill_gate.Markers.make(path, "c1"), skill_gate.Markers.make(path, "c2")], [True, False])
-        self.assertEqual(Path(path).read_bytes(), b"c1")
-
-    def test_an_answered_ask_is_over_even_with_one_message_id(self):
-        # An API proxy may give every message the same id.
-        self.lines(use("c1", "Bash", "m1"))
-        self.assertEqual(self.commit(), GIT_ASK)
-        self.lines(use("c1", "Bash", "m1"), result("c1", GIT_ASK, True), use("c2", "Bash", "m1"))
-        self.assertIsNone(self.commit("c2"))
-
-    def test_agent_count(self):
-        def agent(call, message="m1", **given):
-            return use(call, "Agent", message, **given)
-        free = [agent("f%d" % i, subagent_type=kind) for i, kind in enumerate(
-            ("Explore", "fork", "claude-code-guide", "web-fetch"))]
-        cases = [
-            ("first", [agent("c1")], False), ("two in one message", [agent("c1"), agent("c2")], True),
-            ("three in one message", [agent("c1"), agent("c2"), agent("c3")], True),
-            ("free ones first", free + [agent("c1")], False),
-            ("not in the transcript", [agent("x"), agent("y")], False),
-            ("older tool name", [use("x", "Task"), agent("c1", "m2", subagent_type="worker")], True),
-        ]
-        for name, records, denied in cases:
-            with self.subTest(case=name):
-                self.fresh()
-                self.lines(*records)
-                for call in [r["message"]["content"][0]["id"] for r in records if denied] or ["c1"]:
-                    if call.startswith("c"):
-                        self.assertEqual(self.decide("Agent", call, prompt="p") is not None, denied, call)
-                self.assertEqual(bool(self.markers()), denied)
-        self.lines(agent("x"), agent("y"), agent("c1", subagent_type="Explore"))
-        self.assertIsNone(self.decide("Agent", subagent_type="Explore"))
+    def test_agents_count_from_the_second(self):
+        for kind in ("Explore", "fork", "claude-code-guide", "web-fetch"):
+            for _ in range(2):
+                self.assertIsNone(self.decide("Agent", subagent_type=kind))
+        self.assertEqual(self.markers(), [])
+        # Two calls of one message: the transcript holds neither yet.
+        self.assertIsNone(self.decide("Agent", "c1", prompt="p"))
+        self.assertEqual(self.markers(), ["s1.agents.first.skill-gate"])
+        self.assertIsNotNone(self.decide("Agent", "c2", subagent_type="worker"))
 
     def test_never_gated(self):
         self.assertIsNone(self.commit(extra={"agent_id": "a1"}))
@@ -287,30 +287,23 @@ class DecideTests(Base):
                 self.snapshot(**change)
                 self.assertIsNone(self.commit())
         self.assertEqual(self.markers(), [])
-        self.snapshot(effective={"skill_gate": {"enabled": True}})
-        self.assertEqual(self.commit(), GIT_ASK, "the control")
+        for block in ({"enabled": True}, {}, {"enabled": None}):  # a bad value is dropped: the default stays on
+            self.fresh()
+            self.snapshot(effective={"skill_gate": block})
+            self.assertEqual(self.commit(), GIT_ASK, block)
 
     def test_marker_that_cannot_be_made_allows(self):
         real = skill_gate.os.open
 
         def refuse(*_args, **_kwargs):
             raise PermissionError(13, "denied")
-        for failing in ("asked", "done"):
-            with self.subTest(failing=failing):
-                self.fresh()
-                self.lines(use("c1", "Bash", "m1"), use("c2", "Bash", "m2"))
-                if failing == "done":
-                    self.assertEqual(self.commit(), GIT_ASK)
-                skill_gate.os.open = refuse
-                try:
-                    self.assertIsNone(self.commit("c2"))
-                finally:
-                    skill_gate.os.open = real
-
-    def test_empty_marker_is_an_older_ask(self):
-        (self.state / "s1.git.asked.skill-gate").write_bytes(b"")
-        self.assertEqual(self.commit(), GIT_ASK)
-        self.assertIsNone(self.commit("c2"))
+        skill_gate.os.open = refuse
+        try:
+            self.assertIsNone(self.commit())
+            self.assertEqual([self.decide("Agent", prompt="p") for _ in range(3)], [None] * 3)
+        finally:
+            skill_gate.os.open = real
+        self.assertEqual(self.commit(), GIT_ASK, "the control")
 
 
 class ScriptTests(Base):
@@ -320,6 +313,11 @@ class ScriptTests(Base):
         proc = subprocess.run([sys.executable, "-I", "-S", str(SCRIPT)], input=data, env=base, timeout=60,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         return proc.returncode, proc.stdout, proc.stderr.decode("utf-8", "replace").strip()
+
+    def test_config_root(self):
+        self.assertEqual(skill_gate.config_root({"CLAUDE_CONFIG_DIR": str(self.config)}), self.config)
+        for environ in ({}, {"CLAUDE_CONFIG_DIR": ""}):
+            self.assertEqual(skill_gate.config_root(environ), Path.home() / ".claude")
 
     def test_denial_output(self):
         code, out, err = self.run_script(json.dumps(self.event("Bash", command="git commit")).encode("utf-8"))

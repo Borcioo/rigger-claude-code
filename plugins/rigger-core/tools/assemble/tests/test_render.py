@@ -264,8 +264,14 @@ class FitTests(unittest.TestCase):
                     rows, sources, module_rows, slots = _real_rows(project_rows)
                     unfitted = render.render(SECTION, merged(rows, enabled=self.ENABLED, slots=slots))[0]
                     self.assertFalse(render.fits_part(ROOT, encode)(unfitted))  # the scenario overflows a part
-                    text, _ = render.render(SECTION, merged(rows, enabled=self.ENABLED, slots=slots,
+                    shown = []
+                    text, _ = render.render(SECTION, merged(rows, enabled=self.ENABLED, slots=slots, shown=shown,
                                                             row_sources=sources, fits=render.fits_part(ROOT, encode)))
+                    self.assertEqual([line for line in text.decode("utf-8").splitlines() if line.startswith("| ")],
+                                     ["| Before | Skill |"] + ["| %s | %s |" % (
+                                         row.before, ", then ".join("`%s`" % entry for entry in entries))
+                                         for row, entries in shown], "shown holds the rows as printed")
+                    self.assertLess(len(shown), len(rows))
                     bodies, left_out = parts.pack([(ROOT, text, "skills.skill-triggers")], parts.PART_CAP,
                                                   parts.SESSION_PARTS, encode)
                     self.assertEqual(left_out, [])

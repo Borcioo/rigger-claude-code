@@ -89,22 +89,25 @@ worker mail, and every turn whose start cannot be read (a 2 s bound), are held. 
 ## Skill gate
 
 A main session's first action of a kind below is denied when the skill of its trigger row is not loaded. The reason names
-the skills; the repeated call passes, loaded or not.
+the skills; the repeated call passes, loaded or not. Of several such calls in one message, the first two are denied
+(for dispatches, the second and third) and the rest may run.
 
 | Action | Trigger row |
 |---|---|
 | `git commit`, `gh pr create`, `gh pr merge` | `rigger-core.git-workflow` |
 | Edit or Write of a test file (`test_*.py`, `*_test.py`, `*_test.go`, `*.test.*` and `*.spec.*` in JS/TS, `*Test.php`) | `rigger-core.testing` |
 | Edit or Write of PHP under `wp-content/`, `plugins/<name>/` or `themes/<name>/` | `rigger-wp.rigger-wp-traps` |
-| the second subagent dispatch, or two in one message (`Explore`, `fork`, `claude-code-guide` and `web-fetch` do not count) | `rigger-core.orchestrating-subagents` |
+| the second subagent dispatch (`Explore`, `fork`, `claude-code-guide` and `web-fetch` do not count) | `rigger-core.orchestrating-subagents` |
 
 - **Loaded** means the session's transcript holds a successful `Skill` call, a typed `/<skill>` or a read of its `SKILL.md`,
   for the row's first skill. The skills are those your rules' table shows, so config `triggers` and `slots` change them;
   a row the table does not show has no gate.
-- **Once per session:** when another hook denied the same call, its reason may have hidden this one, and the gate asks one
-  more time. The markers are `<config dir>/rigger/state/<session id>.<gate>.*.skill-gate`, deleted after 14 days.
+- **At most two denials per row and session:** the second only while the first reason has not reached the model (another hook
+  denied the same call and its reason was shown, or both calls came in one message). The markers are `<config dir>/rigger/state/<session id>.<gate>.*.skill-gate`, deleted after 14 days.
 - **Never gated:** subagents, a file outside a git working tree, a forked session before its first compaction, and
   any session where something the gate needs is missing or unreadable.
+- **Not recognised:** a command behind a wrapper with arguments (`timeout 60 git commit`), a quoted program path, and
+  `git -C $(…) commit`.
 - **Off:** config key `skill_gate.enabled: false` (levels 2 to 4, default `true`), from the next new or cleared session.
 
 ## Rules assembly
