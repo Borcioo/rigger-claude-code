@@ -19,13 +19,15 @@ fills rigger-core's `shell-guard` slot and fails closed (`failure_mode: closed`)
   warning on one that runs is not shown.
   From shellwise 0.3.0 on `# shellwise: allow` has no effect in an injected command, since the skill's
   author wrote it, not you. After an update the old binary, which accepts it, stays until 0.3.0 is installed.
-- A command the guard could not check is refused: the hook passed its 15 s timeout, or the binary exits with
-  an error, crashes or cannot start. One gap: a command still runs when the binary exits 0 with a reply that is
-  not valid JSON.
-- If the guard fails on every call, Claude has no shell: delete `shellwise/current` in the plugin data folder
-  (`~/.claude/plugins/data/rigger-shellwise-rigger/`) to run unguarded at once, until a session start downloads
-  the binary again, or run `claude plugin disable rigger-shellwise@rigger` in your own terminal and start a new
-  session.
+- A command is refused when the hook passes its 15 s timeout, or the binary is there but exits with an error,
+  crashes or fails to start. Needs Claude Code 2.1.295 or later; an older one runs the command.
+- A command still runs unguarded when there is no binary to ask: none is downloaded yet, the file `current` names
+  is gone or not executable (an antivirus quarantine, for example, with no notice until the next session start), or
+  the launcher is missing. It also runs when the binary exits 0 with no reply or one that is not valid JSON.
+- If the guard fails on every call, Claude has no shell. To run unguarded at once, delete `shellwise/current` in the
+  plugin data folder (`~/.claude/plugins/data/rigger-shellwise-rigger/`); the next start, clear, resume or
+  compaction can bring the same binary back. To switch it off for good, run
+  `claude plugin disable rigger-shellwise@rigger` in your own terminal and start a new session.
 - `bin/shellwise.sh` is the launcher of both hooks (Bash and PowerShell): it runs the binary named in
   `shellwise/current` as `hook claude-code --config shellwise.toml` and passes its reply through. With no
   binary yet it prints nothing and the command runs.
