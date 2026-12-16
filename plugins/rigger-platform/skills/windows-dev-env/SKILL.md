@@ -161,8 +161,8 @@ and a later replace on "`n" then silently matches nothing. Write with
 - **Dates in JSON, a list of pairs, an empty native argument, a command that may prompt, array sizes,
   rounding, operator precedence, a switch and a variable of one name, waiting on an output file, error
   text:** first read `references/powershell-details.md`.
-- **A test, probe or benchmark** (subprocess pipes and timeouts, a faked home, number and date formats,
-  a slow suite): first read `references/tests-and-probes.md`.
+- **A Python script that starts processes with a timeout or reads their pipes, a test, probe or benchmark**
+  (a faked home, number and date formats, a slow suite): first read `references/tests-and-probes.md`.
 
 The shell guard (the shellwise module) refuses `git commit -F -` from PowerShell
 without a pipe and `git checkout -- <path>` / `git checkout <file>` / `git restore <path>` (they
@@ -193,7 +193,8 @@ The same trap catches any prose given to a CLI (`gh pr create --body`). Prose th
 ## Git Bash (MSYS2) failure modes — recognise, don't debug
 
 When a Bash command fails oddly (`$'\r': command not found`, a mangled `/path`, lost backslashes,
-"unexpected token", a hang), or before a program starts or stubs Git's `sh`/`bash`, read
+"unexpected token", a hang), before passing an argument that starts with `/` (it can be rewritten to a
+Windows path without an error), or before a program starts or stubs Git's `sh`/`bash`, read
 `references/git-bash.md`.
 
 ## Cost model: spawning processes, not doing work
@@ -231,8 +232,9 @@ ssh (Windows OpenSSH), rg, jq. PHP tooling: see
 **jq** (winget `jqlang.jq`), where installed, is on PATH in both shells: before using it, read `references/jq.md`.
 
 Read `references/cli-tools.md` before using **yq**, **actionlint** (run it before committing a workflow
-change), **shellcheck** (bash scripts) or coreutils (`grep`, `tail`) from PowerShell, and before a Microsoft
-Store Python writes a file another program reads: that program may not see it.
+change), **shellcheck** (bash scripts) or coreutils (`grep`, `tail`) from PowerShell, before choosing a
+headless browser's profile folder, and before a Microsoft Store Python writes a file another program reads:
+that program may not see it.
 
 ## Missing tool or unknown version
 
