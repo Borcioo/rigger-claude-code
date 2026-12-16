@@ -742,11 +742,60 @@ class ZeroWidthTests(unittest.TestCase):
         self.assertEqual((env.get("GIT_DIR"), env.get("GIT_WORK_TREE")), ("/mnt/%s%s" % (letter, tail), str(tree)))
 
 
+# After a compaction Claude Code re-attaches the first 20,000 characters of a skill; the rest is lost.
+SKILL_CHARACTERS = 19500
+SKILL_BODY_RE = re.compile(r"plugins/[^/]+/(?:skills/(?:.+/)?SKILL\.md|commands/.+\.md)")
+UPSTREAM_SKILLS = "/skills/wordpress-router/references/"
+
+
+def skill_size_findings(root):
+    """(skill and command files measured, upstream copies excluded, ["path: N characters"] over the limit)."""
+    names = [name for name in tracked_files(root) if SKILL_BODY_RE.fullmatch(name)]
+    shipped = [name for name in names if UPSTREAM_SKILLS not in name]
+    if not shipped:
+        raise AssertionError("no skill or command file found")
+    sizes = [(name, len((root / name).read_bytes().decode("utf-8"))) for name in shipped]
+    findings = ["%s: %d characters" % row for row in sizes if row[1] > SKILL_CHARACTERS]
+    return len(shipped), len(names) - len(shipped), findings
+
+
+class SkillSizeTests(unittest.TestCase):
+    def test_every_shipped_skill_and_command_survives_a_compaction(self):
+        read, excluded, findings = skill_size_findings(ROOT)
+        print("skill sizes: %d files measured, %d upstream copies excluded" % (read, excluded))
+        self.assertGreater(excluded, 0, "the upstream exclusion matches nothing")
+        self.assertEqual(findings, [])
+
+    def test_only_files_over_the_limit_are_named_and_upstream_copies_are_counted(self):
+        repo = Path(tempfile.mkdtemp(prefix="skill-size-"))
+        self.addCleanup(shutil.rmtree, repo, True)
+        subprocess.run(["git", "init", "-q"], cwd=str(repo), env=git_env(repo), check=True, timeout=60)
+        with self.assertRaisesRegex(AssertionError, "no skill or command file found"):
+            skill_size_findings(repo)
+        letter = chr(0x105)  # two bytes: the limit counts characters
+        sizes = {
+            "plugins/p/skills/fits/SKILL.md": 19500,
+            "plugins/p/skills/long/SKILL.md": 19501,
+            "plugins/p/commands/long.md": 19501,
+            "plugins/p/skills/fits/references/long.md": 19501,
+            "plugins/w/skills/wordpress-router/SKILL.md": 1,
+            "plugins/w/skills/wordpress-router/references/skills/up/SKILL.md": 19501,
+        }
+        for name, size in sizes.items():
+            write_text(repo / name, letter * size)
+        subprocess.run(["git", "add", "--", *sizes], cwd=str(repo), env=git_env(repo), check=True, timeout=60)
+        self.assertEqual(
+            skill_size_findings(repo),
+            (4, 1, ["plugins/p/commands/long.md: 19501 characters", "plugins/p/skills/long/SKILL.md: 19501 characters"]),
+        )
+
+
 # One case per place in this file that starts git, run by ChildGitEnvTests in a child that inherits GIT_* variables.
 CHILD_GIT_CASES = (
     "DiscoveryCheckTests.test_undiscovered_files_are_named",
     "ZeroWidthTests.test_repo_is_clean",
     "ZeroWidthTests.test_a_no_break_space_is_caught_with_its_line",
+    "SkillSizeTests.test_only_files_over_the_limit_are_named_and_upstream_copies_are_counted",
     "RunTestsMainTests.test_fix_round_runs_the_changed_test_and_the_repo_test",
 )
 UNITTEST_RESULT_RE = re.compile(r"^Ran (\d+) tests? in [^\n]*\n\n(\S[^\n]*)$", re.M)

@@ -51,6 +51,16 @@ format. Releases are tagged `v<version>`.
   every prompt from 400k and on every prompt while `pre` holds back an
   automatic compaction; it keeps `<sid>.context-guard.json` in the state folder, and any record
   error prints as before.
+- rigger-platform: the `windows-dev-env` skill fits what Claude Code re-attaches after a compaction (18,196
+  characters, was 23,100; it used to lose its last sections). Rules that prevent data loss come first, rarely needed
+  detail moved to `references/`, and a repo test keeps every shipped skill and command at 19,500 characters or fewer.
+- rigger-core, rigger-review: the worker and reviewer agents send independent reads, searches and read-only
+  commands in one message.
+
+### Fixed
+
+- rigger-core: `token_audit.py prefix` counts hook text, system text, listings and MCP server instructions once;
+  its totals were about 40% too high.
 
 ## [0.10.0] - 2026-12-03
 
