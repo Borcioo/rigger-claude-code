@@ -808,7 +808,9 @@ class ShellwiseFailureTests(unittest.TestCase):
     CASES = [("hang", "Bash", SH, "sleep %d" % HANG, TIMED_OUT),
              ("error", "Bash", SH, "exit 101", FAILED),
              ("signal", "Bash", SH, "kill -SEGV $$", FAILED),
-             ("no-start", "Bash", "#!/no/such/interpreter", "exit 0", FAILED)]
+             ("no-start", "Bash", "#!/no/such/interpreter", "exit 0", FAILED),
+             ("empty", "Bash", None, None, FAILED)]
+    NEVER_PASSES = ("no-start", "empty")   # such a binary checks nothing, so the second command is refused too
     if os.name == "nt":
         CASES.append(("hang-powershell", "PowerShell", SH, "sleep %d" % HANG, TIMED_OUT))
 
@@ -822,8 +824,10 @@ class ShellwiseFailureTests(unittest.TestCase):
         """The scratch folder of `label`, whose session finds a binary that meets FAIL with `failure`."""
         tmp = self.tmp / label
         tmp.mkdir()
-        binary = tmp / "shellwise"
-        binary.write_bytes(("%s\ncase $(cat) in *%s*) %s ;; esac\n" % (first_line, self.FAIL, failure)).encode("utf-8"))
+        # Git Bash takes an empty file as executable only by its name.
+        binary = tmp / ("shellwise" if first_line else "shellwise.exe")
+        binary.write_bytes(("%s\ncase $(cat) in *%s*) %s ;; esac\n" % (first_line, self.FAIL, failure)).encode("utf-8")
+                           if first_line else b"")
         os.chmod(str(binary), 0o755)
         root = tmp / ("cache-" + label) / DATA[0] / (DATA[1] % "rigger-shellwise") / "shellwise"
         root.mkdir(parents=True)
@@ -856,12 +860,11 @@ class ShellwiseFailureTests(unittest.TestCase):
                 self.assertEqual(hooks, 2, "shellwise PreToolUse handler runs")
                 self.assertFalse(ran, "the unchecked command ran")
                 self.assertIn(reason, reply)
-                # A binary that cannot start checks nothing, so there the second command is refused too.
-                self.assertEqual(passed, label != "no-start", "the command the guard passes")
+                self.assertEqual(passed, label not in self.NEVER_PASSES, "the command the guard passes")
 
     def test_an_injected_command_the_guard_cannot_check_is_refused(self):
         """Enough injected commands in one skill time their hooks out."""
-        for label, _, first_line, failure, _ in self.CASES[:4]:
+        for label, _, first_line, failure, _ in (case for case in self.CASES if case[1] == "Bash"):
             with self.subTest(guard=label):
                 tmp = self.stand_in("skill-" + label, first_line, failure)
                 cwd, body, _ = skill_session(self, tmp, "skill-" + label, ("rigger-core", "rigger-shellwise"), "bash",
@@ -870,8 +873,7 @@ class ShellwiseFailureTests(unittest.TestCase):
                 self.assertEqual(len(late), 1, late)
                 self.assertFalse((cwd / (self.FAIL + ".txt")).exists(), "the unchecked command ran")
                 self.assertIn("[not run: ", late[0])
-                # A binary that cannot start checks nothing, so there the second command is refused too.
-                self.assertEqual("passed: M3P" in body, label != "no-start", "the command the guard passes")
+                self.assertEqual("passed: M3P" in body, label not in self.NEVER_PASSES, "the command the guard passes")
 
 
 @unittest.skipIf(os.environ.get("HARNESS_NO_CLAUDE") == "1", "HARNESS_NO_CLAUDE=1: claude -p not run")

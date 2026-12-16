@@ -19,11 +19,13 @@ fills rigger-core's `shell-guard` slot and fails closed (`failure_mode: closed`)
   warning on one that runs is not shown.
   From shellwise 0.3.0 on `# shellwise: allow` has no effect in an injected command, since the skill's
   author wrote it, not you. After an update the old binary, which accepts it, stays until 0.3.0 is installed.
-- A command is refused when the hook passes its 15 s timeout, or the binary is there but exits with an error,
-  crashes or fails to start. Needs Claude Code 2.1.295 or later; an older one runs the command.
+- A command is refused when the hook passes its 15 s timeout, or the binary is there but is empty, exits with an
+  error, crashes or fails to start. Needs Claude Code 2.1.295 or later; an older one runs the command.
 - A command still runs unguarded when there is no binary to ask: none is downloaded yet, the file `current` names
   is gone or not executable (an antivirus quarantine, for example, with no notice until the next session start), or
-  the launcher is missing. It also runs when the binary exits 0 with no reply or one that is not valid JSON.
+  the launcher is missing. It also runs when the binary exits 0 with no reply or one that is not valid JSON, and on
+  Windows when something kills the hook's own shell. The session start downloads a missing, empty or (on macOS and
+  Linux) not executable binary again.
 - If the guard fails on every call, Claude has no shell. To run unguarded at once, delete `shellwise/current` in the
   plugin data folder (`~/.claude/plugins/data/rigger-shellwise-rigger/`); the next start, clear, resume or
   compaction can bring the same binary back. To switch it off for good, run

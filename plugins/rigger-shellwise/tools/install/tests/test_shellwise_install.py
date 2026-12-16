@@ -884,6 +884,29 @@ class SessionStartTests(Base):
                          "shellwise: no binary (downloading); commands run unguarded\n")
         self.assertEqual(len(spawns.calls), 1)
 
+    def test_a_binary_that_cannot_guard_is_downloaded_again(self):
+        """An empty file (the launcher refuses every command) and, on POSIX, one without its exec bit (the launcher
+        lets them run): the next start downloads the binary again and says what happens until then."""
+        cases = [("empty", "shellwise: the binary is empty (downloading); shell commands are refused until it is "
+                           "replaced\n")]
+        if not WINDOWS:
+            cases.append(("not executable", "shellwise: no binary (downloading); commands run unguarded\n"))
+        for label, line in cases:
+            with self.subTest(binary=label):
+                shutil.rmtree(self.root, ignore_errors=True)
+                pin = self.serve()
+                self.assertEqual(self.download(pin).state, "ready")
+                if label == "empty":
+                    with open(self.binary_path(), "wb"):
+                        pass
+                else:
+                    os.chmod(self.binary_path(), 0o644)
+                spawns = Spawns()
+                self.assertEqual(self.session_start(pin, spawns), line)
+                self.assertEqual(len(spawns.calls), 1)
+                self.assertEqual(self.download(pin).state, "ready")
+                self.assertEqual(self.session_start(pin, Spawns()), "shellwise: v0.1.1 ready\n")
+
     def test_session_start_is_bounded(self):
         target = si.host_target()
         if target is None:

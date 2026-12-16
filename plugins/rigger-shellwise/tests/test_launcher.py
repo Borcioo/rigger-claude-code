@@ -182,6 +182,17 @@ class LauncherTests(LauncherCase):
                         data = self.data_dir(None if current == "absent" else current)
                     self.assertEqual(self.run_hook(shell, root, data), (0, b"", b""))
 
+    def test_an_empty_binary_is_refused(self):
+        """The shell runs an empty file as an empty script with status 0, which Claude Code reads as "allow"."""
+        empty = self.stub("bin", name="shellwise.exe")   # Git Bash takes an empty file as executable by its name only
+        empty.write_bytes(b"")
+        data = self.data_dir(str(empty).encode("utf-8") + b"\n")
+        for shell in SHELLS:
+            with self.subTest(shell=shell):
+                rc, out, err = self.run_hook(shell, self.plugin_root(), data)
+                self.assertEqual((rc, out), (1, b""))
+                self.assertIn(b"shellwise: the binary is empty: ", err)
+
     def test_missing_launcher_exits_zero(self):
         stub = self.stub("bin", reply=DENY)
         data = self.data_dir(str(stub).encode("utf-8") + b"\n")
@@ -245,6 +256,7 @@ class WiringTests(LauncherCase):
         binary = Path(install._binary_path(install._root(str(data)), version, target))
         binary.parent.mkdir(parents=True)
         binary.write_bytes(b"placed\n")
+        os.chmod(str(binary), 0o755)   # as the installer places it
         (data / "shellwise" / "current").write_bytes(str(binary).encode("utf-8") + b"\n")
         # A fresh lock as a net: had the binary read as missing, the handler would start no download either.
         (data / "shellwise" / "lock").write_bytes(json.dumps({"pid": 1, "start": time.time()}).encode("utf-8"))

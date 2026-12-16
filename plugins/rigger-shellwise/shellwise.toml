@@ -4,8 +4,8 @@
 # Pass it to the hook with --config <this file>; the user file overrides it and the repo file
 # can only raise levels on top of it.
 
-# The host's hook timeout in milliseconds. shellwise ends its analysis 1500 ms before it and
-# rejects a value below 3000.
+# shellwise ends its analysis 1500 ms before this many milliseconds and rejects a value below 3000. Kept well
+# below the 15 s timeout in hooks/hooks.json, which also covers a slow start of the binary.
 hook_timeout_ms = 5000
 
 # Commands whose output must not be cut short by a pipe into Select-Object -First or head.

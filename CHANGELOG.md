@@ -13,7 +13,7 @@ format. Releases are tagged `v<version>`.
   the `# shellwise: allow` marker has no effect there. Needs Claude Code 2.1.332 or later; older
   versions ignore the new hook and keep the rest of the guard.
 - rigger-shellwise: a Bash or PowerShell call is now refused when the guard's hook times out or its binary
-  crashes or fails to start. Before, the command ran (seen under load). The hook timeout is 15 s (was 5 s). With
+  is empty, crashes or fails to start, and an empty binary is downloaded again at the next session start. Before, the command ran (seen under load). The hook timeout is 15 s (was 5 s). With
   no binary installed, commands still run unguarded. Needs Claude Code 2.1.295 or later. The module's README
   lists the cases and says how to get the shell back when the binary fails on every call.
 - rigger-shellwise: the pinned shellwise is 0.3.0 (was 0.2.0). It reads a script fed to a shell on
