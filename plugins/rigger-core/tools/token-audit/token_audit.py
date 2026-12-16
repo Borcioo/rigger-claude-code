@@ -633,6 +633,24 @@ def job_id(value):
     return value
 
 
+# The field that holds an attachment's text, for the kinds that repeat it in another field; None: the text
+# is counted elsewhere (the system text in the api-request-shape line).
+ATTACHMENT_TEXT = {"hook_success": "content", "skill_listing": "content", "agent_listing_delta": "addedLines",
+                   "deferred_tools_delta": "addedLines", "mcp_instructions_delta": "addedBlocks",
+                   "prompt_snapshot": None}
+
+
+def attachment_size(attachment):
+    kind = str(attachment.get("type", "?"))
+    field = ATTACHMENT_TEXT.get(kind, "")
+    if field is None:
+        return 0
+    if field not in attachment:
+        return len(json.dumps(attachment, ensure_ascii=False))
+    text = attachment[field]
+    return sum(len(t) for t in (text if isinstance(text, list) else [text]) if isinstance(t, str))
+
+
 def build_prefix(path):
     """Sizes in characters (about 4 per token) of what the first request carried: system and tool
     schemas from the api-request-shape line, plus every attachment written before the first
@@ -651,8 +669,7 @@ def build_prefix(path):
                 shape = entry.get("shape") if isinstance(entry.get("shape"), dict) else {}
             elif kind == "attachment" and isinstance(entry.get("attachment"), dict):
                 attachment = entry["attachment"]
-                attachments.append((str(attachment.get("type", "?")),
-                                    len(json.dumps(attachment, ensure_ascii=False))))
+                attachments.append((str(attachment.get("type", "?")), attachment_size(attachment)))
             elif kind == "assistant":
                 break
     if shape is None:

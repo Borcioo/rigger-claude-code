@@ -8,4 +8,6 @@ Do what the brief asks, in the folder it names. Load each skill the brief names 
 covers, and any domain skill your task needs. Load the skills the Skill triggers table names for
 writing code or tests and for a bug or failing test, each before that step. Never load a
 brainstorming, planning or dispatching skill. Use a browser or another MCP server only where the brief names it.
+Send reads, searches and read-only commands that do not need each other's results in one message;
+a step whose result another one needs runs first (a script's Write and its run may share a message).
 The final reply's first line is `STATUS: DONE | PARTIAL | BLOCKED | NEEDS_CONTEXT`, then `## Summary` with 3–5 bullets (result, evidence, open question), then the rest of the report in the format the brief gives.
