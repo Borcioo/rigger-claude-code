@@ -76,14 +76,16 @@ and a later replace on "`n" then silently matches nothing. Write with
 - After a crash or a hang, read the event log before guessing — free RAM afterwards says nothing,
   the limit is hit by commit-charge spikes. Event 2004 (Resource-Exhaustion-Detector) names the
   biggest processes:
-  `Get-WinEvent -FilterHashtable @{LogName='System'; Id=2004} -MaxEvents 3 | Format-List TimeCreated, Message`.
+  `Get-WinEvent -FilterHashtable @{LogName='System'; Id=2004} -MaxEvents 3 | Format-List TimeCreated, Message`. For the raw record pipe `Get-WinEvent … -MaxEvents 3` into ` | ForEach-Object { $_.ToXml() }` instead (the localised Message drops fields the raw XML carries; compare at a precision where twin fields differ).
 - `--max-old-space-size` caps only the V8 heap; jsdom and native buffers grow outside it. Give test
   runners a per-file timeout (`node --test
   --test-timeout=<ms>`), give queue or timer loops in tests an iteration guard that throws, and
   while parallel agents run tests, watch for a runaway `node.exe` yourself (`Get-Process node`
   shows its working set) and stop it above a limit you choose.
-- Before a `node:test` suite compares DOM nodes, read `references/tests-and-probes.md`: a failed
-  comparison can exhaust the machine's memory.
+- `node:test` prints a failed `assert.equal`/`deepEqual` diff with `util.inspect` at depth 1000,
+  which for a DOM node inside a mounted React tree allocates outside the V8 heap. Compare nodes by
+  identity (`assert.ok(a === b, 'why')`). A shared setup module imported in each test file can
+  wrap the equality assertions and stop the process at 3 GB RSS.
 
 ## Shells
 
@@ -157,8 +159,8 @@ and a later replace on "`n" then silently matches nothing. Write with
   plugin `marketplace.json`): use `ConvertFrom-Json -AsHashtable`, or `jq` for a one-shot read.
 - **`shutil.rmtree` over a git repo fails on read-only object files:** pass an error handler that `chmod`s the path and retries.
 - **Dates in JSON, a list of pairs, an empty native argument, a command that may prompt, array sizes,
-  rounding, waiting on an output file, error text, raw event records:** first read
-  `references/powershell-details.md`.
+  rounding, operator precedence, a switch and a variable of one name, waiting on an output file, error
+  text:** first read `references/powershell-details.md`.
 - **A test, probe or benchmark** (subprocess pipes and timeouts, a faked home, number and date formats,
   a slow suite): first read `references/tests-and-probes.md`.
 

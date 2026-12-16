@@ -23,7 +23,3 @@
 - **`Set-Content` at the end of a pipeline creates its file at once:** wait on a final marker line, never on the file's existence.
 - **pwsh wraps exception text to the console width:** match a long error message after collapsing whitespace.
 - In Windows PowerShell 5.1 `New-Item -ItemType SymbolicLink` needs elevation even in Developer Mode; `cmd /c mklink` works in both shells.
-
-## Event log entries whose formatted Message is not enough
-
-- For the raw record pipe `Get-WinEvent … -MaxEvents 3` into ` | ForEach-Object { $_.ToXml() }` instead (the localised Message drops fields the raw XML carries; compare at a precision where twin fields differ).
