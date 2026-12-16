@@ -98,7 +98,7 @@ class MatchTests(Base):
                "true & git commit", "echo a#b; git commit", "git --git-dir d commit", "git --work-tree d commit",
                "git --namespace n commit", "gh --repo o/r pr create", "gh.exe pr new",
                "git -C ${DIR} commit", "git commit>log", "2>/dev/null git commit", "git commit 2>&1 | tail -1",
-               "2>&1 git commit", "> log git commit",
+               "2>&1 git commit", "> log git commit", "x=$((1<<2))\ngit commit",
                "echo a > b && git commit", "Git commit",
                "cat <<A <<B\nit's\nA\nit's\nB\ngit commit", "git " + BACKSLASH + "\r\n  commit"]
         no = ["git commit-tree x", "git log --grep commit", "echo 'git commit'", 'rg "git commit"', "echo git commit",
@@ -120,6 +120,7 @@ class MatchTests(Base):
                  ("$m = @\"\nsay \"hi\ngit commit\n\"@", False), ("$m = @'\nit's\n'@; git commit", True),
                  ("[string]$x = git commit", True), ("$r.out = git commit", True), ("$m += git commit", True),
                  ("$a[0] = git commit", True), ("Git commit", True), ("$x = 'git commit'", False),
+                 (BACKSLASH.join(["tools", "cmd", "git.exe"]) + " commit", True),
                  ("if ($y) {git commit}", True), ("$m = @'\nit's\n'@ + @'\nit's\n'@; git commit", True)]
         for command, want in cases:
             with self.subTest(command=command):
@@ -233,6 +234,15 @@ class DecideTests(Base):
         self.lines(use("k1", "Skill", skill="acme:git-process"), result("k1"))
         self.assertEqual(self.commit(), "skill-gate[git]: load `rigger-core:git-workflow`" + ASK)
 
+    def mark(self):
+        """The gate denied a call of this session."""
+        (self.state / "s1.git.0.skill-gate").write_bytes(b"")
+
+    def test_a_quoted_reason_is_no_denial(self):
+        self.lines(use("c1", "Bash", "m1"), result("c1", "FAILED: None != " + GIT_ASK, True), use("c2", "Bash", "m2"))
+        self.assertEqual(self.commit("c2"), GIT_ASK)
+        self.assertIsNone(self.commit("c2"), "the control: with a denial made, the same transcript passes")
+
     def test_a_reason_counts_from_the_next_message_on(self):
         c1, c2, denied = use("c1", "Bash", "m1"), use("c2", "Bash", "m1"), result("c1", GIT_ASK, True)
         hidden = result("c1", "another hook's reason", True)
@@ -259,11 +269,13 @@ class DecideTests(Base):
             for name, records in cases.items():
                 with self.subTest(name):
                     self.fresh()
+                    self.mark()
                     self.lines(*records)
                     self.assertEqual(self.commit("c2"), want)
         self.lines(c1, denied)
         for call in (None, "", 5):
             self.fresh()
+            self.mark()
             self.assertIsNone(self.commit(call), "a call without an id is in no message")
 
     def test_only_an_error_result_of_the_same_gate_delivers(self):
@@ -334,14 +346,17 @@ class DecideTests(Base):
 
         def refuse(*_args, **_kwargs):
             raise PermissionError(13, "denied")
+        self.lines()
         skill_gate.os.open = refuse
         try:
             self.assertIsNone(self.commit())
             self.assertEqual([self.decide("Agent", prompt="p") for _ in range(3)], [None] * 3)
+            self.mark()
             self.lines(use("c1", "Bash", "m1"), result("c1", GIT_ASK, True))
             self.assertIsNone(self.commit("c2"), "a delivered reason passes without its marker")
         finally:
             skill_gate.os.open = real
+        self.fresh()
         self.lines()
         self.assertEqual(self.commit(), GIT_ASK, "the control")
 

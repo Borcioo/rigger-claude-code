@@ -324,7 +324,8 @@ class Markers:
 
 
 def _denies(markers: Markers, gate: str, skills: List[str], seen: Transcript, event: dict) -> bool:
-    denied = seen.denied.get(gate)
+    # Without a mark the gate never denied here: the text in the transcript is quoted by some failed command.
+    denied = seen.denied.get(gate) if os.path.lexists(markers.marks[0]) else None
     if bare(skills[0]) in seen.loaded \
             or denied and delivered(event["transcript_path"], denied, event.get("tool_use_id")):
         markers.make(markers.done)

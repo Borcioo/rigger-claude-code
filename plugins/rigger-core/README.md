@@ -107,8 +107,9 @@ dispatches runs one of them), and repeated together they run.
   `<config dir>/rigger/state/<session id>.<gate>.*.skill-gate`, deleted after 14 days.
 - **Never gated:** subagents, a file outside a git working tree, a forked session before its first compaction, and
   any session where something the gate needs is missing or unreadable.
-- **Not recognised:** a command behind a wrapper (`timeout 60 git commit`, `nohup`, `exec`, `return`), in backticks or after
-  a `$'…'` string, a quoted program path, and `git -C $(…) commit`.
+- **Not recognised:** a command behind a wrapper (`timeout 60 git commit`, `nohup`, `exec`, `return`), in backticks, in
+  a double-quoted `$(…)`, after a `$'…'` string or a PowerShell block comment, assigned to several or braced
+  variables, a quoted program path, and `git -C $(…) commit`.
 - **Off:** config key `skill_gate.enabled: false` (levels 2 to 4, default `true`), from the next new or cleared session.
 
 ## Rules assembly

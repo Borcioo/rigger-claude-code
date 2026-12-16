@@ -46,7 +46,7 @@ later call passes, loaded or not.
   1. `<session>.<gate>.done.skill-gate` exists: allow, before the snapshot or the transcript is read.
   2. `agents` only: the dispatch that makes `<session>.agents.first.skill-gate` is allowed.
   3. The skill is loaded: make `done`, allow.
-  4. A denial was delivered: the transcript holds an error result with our text, the assistant line of its call names a
+  4. A denial was made (marker `0` is there) and delivered: the transcript holds an error result with our text, the assistant line of its call names a
      message, and that message is not the current call's. A current call without a line of its own belongs to a message
      that still streams; none of that message's lines are there yet, so a denied call that has a line is from an earlier
      one. Make `done`, allow.
