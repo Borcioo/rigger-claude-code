@@ -257,6 +257,30 @@ def check_argparse_error_is_utf8():
           ("invalid int value: '%s'" % value).encode("utf-8") in run.stderr, True)
 
 
+def check_prefix_counts_text_once():
+    """Each record repeats its text in a second field, as real ones do; the system text is in the shape line."""
+    hook, system, line, block = "h" * 1000, "s" * 2000, "- kit:a: " + "d" * 91, "i" * 500
+    records = (
+        ("hook text", {"type": "hook_success", "content": hook, "stdout": hook + "\r\n", "command": "x"}, 1000),
+        ("a hook's JSON answer, whose text follows in a record of its own",
+         {"type": "hook_success", "content": "", "stdout": json.dumps({"additionalContext": hook})}, 0),
+        ("system text", {"type": "prompt_snapshot", "systemPrompt": [system]}, 0),
+        ("the skill listing", {"type": "skill_listing", "content": line, "names": ["kit:a"]}, 100),
+        ("the agent listing", {"type": "agent_listing_delta", "addedTypes": ["kit:a"], "addedLines": [line]}, 100),
+        ("deferred tool names", {"type": "deferred_tools_delta", "addedNames": ["Cron"], "addedLines": ["Cron"]}, 4),
+        ("MCP server instructions", {"type": "mcp_instructions_delta", "addedNames": ["srv"], "addedBlocks": [block],
+                                     "addedServerInstructions": [block]}, 500))
+    with temp_root() as root:
+        for label, record, size in records:
+            path = os.path.join(root, "s.jsonl")
+            write_jsonl(path, [
+                {"type": "api-request-shape", "shape": {"system": [{"type": "text", "text": system}], "tools": []}},
+                {"type": "attachment", "attachment": record}])
+            groups = "system 2,000" + (f", attachment {size:,}" if size else ", attachment 0")
+            check(f"prefix counts {label} once", ta.build_prefix(path).splitlines()[0],
+                  f"chars by group: {groups}; total {2000 + size:,}; tools 0")
+
+
 HAIKU, SONNET = "claude-haiku-5-5", "claude-sonnet-5-5"
 T0 = calendar.timegm((2026, 11, 1, 10, 0, 0))
 REMINDER = ("<system-reminder>\nYour final report is delivered through SubagentHandback: when your work is "
@@ -834,6 +858,7 @@ def main():
     check_error_lines()
     check_masks()
     check_argparse_error_is_utf8()
+    check_prefix_counts_text_once()
     default_root_dir = tempfile.mkdtemp(prefix="token-audit-default-root-")
     try:
         check_default_root(default_root_dir)
