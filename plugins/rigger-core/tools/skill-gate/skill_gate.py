@@ -2,13 +2,13 @@
 
 The first commit or pull request command, test-file edit, WordPress PHP edit and second subagent dispatch of a
 session are denied when the skill of the matching trigger row is not loaded; the reason names the skills. A later call
-passes once the transcript shows the reason reached the model. When several hooks deny one call the model gets one
-reason, so an undelivered one is given once more: at most two denials per gate. Calls of one message run their hooks
-before the transcript holds them all, so the gate counts with its own files, and a third call of the message may run.
+passes once the model has the reason: when the transcript holds it as the result of a call of an earlier message. When
+several hooks deny one call the model gets one reason, and calls of one message cannot react to each other's denial,
+so both are denied again, up to MARKS times per gate.
 
 The skills come from the session snapshot (assemble.py, key `gates`), so a disabled plugin, a company row and a slot
 change hold. Empty marker files per gate under <config dir>/rigger/state/ keep the count, each made before anything is
-printed: `first` (agents: one dispatch went through), `asked` and `done`. Anything missing, unreadable or unwritable
+printed: `first` (agents: one dispatch went through), `0` to `11` (a denial) and `done`. Anything missing, unreadable or unwritable
 allows the call. Never gated: a subagent, a session without a snapshot, config `skill_gate.enabled: false` (levels
 2 to 4).
 """
@@ -19,7 +19,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional, Set
+from typing import Dict, List, Mapping, Optional, Set, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "assemble"))
 
@@ -31,16 +31,19 @@ ROWS = {
     "wp": "rigger-wp.rigger-wp-traps",
     "agents": "rigger-core.orchestrating-subagents",
 }
-TEXT = ("skill-gate[%s]: load %s with the Skill tool, then repeat this call. Asked once per session; if no skill "
-        "fits this step, repeat the call as it is.")
+TEXT = ("skill-gate[%s]: load %s with the Skill tool, then repeat this call. If no skill fits this step, "
+        "repeat the call as it is.")
 DELIVERED = re.compile(r"skill-gate\[([a-z,]+)\]: load ")
+MARKS = 12  # denials per gate: enough for every call of one message, and an end when no reason ever arrives
 FREE_AGENTS = frozenset(("Explore", "fork", "claude-code-guide", "web-fetch"))
 TEST_FILE = re.compile(r"test_.*\.py|.*_test\.(?:py|go)|.*\.(?:test|spec)\.[cm]?[jt]sx?|.*Test\.php", re.DOTALL)
 WP_FILE = re.compile(r"/(?:wp-content|(?:plugins|themes)/[^/]+)/(?:.*/)?[^/]+\.php\Z", re.DOTALL)
 HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*['\"\\]?([\w.-]+)")
 SEPARATOR = re.compile(r"[;&|\n(){}]+")
 ASSIGNMENT = re.compile(r"\w+=.*", re.DOTALL)
-PS_ASSIGNMENT = re.compile(r"\$[\w:]+(?:\s*=\s*|\Z)")
+PS_ASSIGNMENT = re.compile(r"(?:\[[\w.\[\]]+\]\s*)?\$[\w:.\[\]]+\s*\+?=\s*")
+EXPANSION = re.compile(r"\$\{[^{}\n]*\}")
+REDIRECT = re.compile(r"\d?[<>]+&?[ \t]*[^\s;&|(){}<>]*")
 PREFIXES = frozenset(("if", "then", "else", "elif", "while", "until", "do", "!", "time", "env", "sudo", "command"))
 VALUE_OPTIONS = frozenset(("-C", "-c", "--git-dir", "--work-tree", "--namespace", "-R", "--repo"))
 
@@ -66,12 +69,16 @@ def _without_blocks(text: str, powershell: bool) -> str:
         line = lines[at]
         at += 1
         if powershell:
-            opened = line.rstrip()
-            end = _next(places, opened[-1] + "@", at) if opened.endswith(("@'", '@"')) else None
-            if end is not None:
-                lines[end] = opened[:-2] + "Q" + lines[end][2:]
-                at = end
-                continue
+            pieces = []  # type: List[str]
+            while True:  # the line that ends one here-string may open the next
+                opened = line.rstrip()
+                end = _next(places, opened[-1] + "@", at) if opened.endswith(("@'", '@"')) else None
+                if end is None:
+                    break
+                pieces.append(opened[:-2] + "Q")
+                line = lines[end][2:]
+                at = end + 1
+            line = "".join(pieces) + line
         else:
             for match in HEREDOC.finditer(line):
                 end = _next(places, match.group(1), at)
@@ -119,13 +126,18 @@ def commits(command: str, powershell: bool) -> bool:
     if "commit" not in command and "pr" not in command:
         return False
     text = _without_blocks(command.replace("\r\n", "\n"), powershell)
-    for part in SEPARATOR.split(_unquoted(text, "`" if powershell else "\\")):
-        words = (PS_ASSIGNMENT.sub("", part.strip(), count=1) if powershell else part).split()
-        while words and (words[0] in PREFIXES or ASSIGNMENT.fullmatch(words[0])):
-            words = words[1:]
+    text = REDIRECT.sub(" ", EXPANSION.sub("Q", _unquoted(text, "`" if powershell else "\\")))
+    for part in SEPARATOR.split(text):
+        part = part.strip()
+        assigned = PS_ASSIGNMENT.match(part) if powershell else None
+        words = part[assigned.end() if assigned else 0:].split()
+        at = 0
+        while at < len(words) and (words[at] in PREFIXES or ASSIGNMENT.fullmatch(words[at])):
+            at += 1
+        words = words[at:]
         if not words:
             continue
-        name = words[0].replace("\\", "/").rsplit("/", 1)[-1]
+        name = words[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
         rest = _after_options(words[1:])
         if name in ("git", "git.exe") and rest[:1] == ["commit"]:
             return True
@@ -196,7 +208,7 @@ class Transcript:
     def __init__(self, path: str, skills: Set[str]):
         self.skills = skills  # bare names
         self.loaded = set()  # type: Set[str]
-        self.delivered = set()  # type: Set[str]
+        self.denied = {}  # type: Dict[str, Set[str]]  # gate: the calls whose result holds its reason
         self.pending = {}  # type: Dict[str, str]
         names = [s.encode("utf-8") for s in skills]
         sources = (b'"Skill"', b"<command-name>", b"SKILL.md")
@@ -249,7 +261,8 @@ class Transcript:
             self.loaded.add(skill)
         if failed:
             for match in DELIVERED.finditer(_result_text(block)):
-                self.delivered.update(match.group(1).split(","))
+                for gate in match.group(1).split(","):
+                    self.denied.setdefault(gate, set()).add(call)
 
     def _typed(self, text: object) -> None:
         if isinstance(text, str) and text.lstrip().startswith("<command-"):
@@ -258,12 +271,45 @@ class Transcript:
                 self.loaded.add(bare(match.group(1)))
 
 
+def messages(path: str, calls: Set[str]) -> Dict[str, Tuple[str, object]]:
+    """The message of each call that has a line; some gateways send no request id."""
+    needles = [call.encode("utf-8") for call in calls]
+    found = {}  # type: Dict[str, Tuple[str, object]]
+    with open(path, "rb") as lines:
+        for line in lines:
+            if not any(n in line for n in needles):
+                continue
+            try:
+                record = json.loads(line.decode("utf-8", "replace"))
+            except (ValueError, RecursionError):
+                continue
+            message = record.get("message") if isinstance(record, dict) else None
+            if not isinstance(message, dict) or record.get("type") != "assistant" \
+                    or not isinstance(message.get("id"), str) or not isinstance(message.get("content"), list):
+                continue
+            for block in message["content"]:
+                if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("id") in calls:
+                    found.setdefault(block["id"], (message["id"], record.get("requestId")))
+    return found
+
+
+def delivered(path: str, denied: Set[str], call: object) -> bool:
+    """True when a denied call belongs to an earlier message than `call`, so the model has its reason.
+
+    The lines of a message are written together when it ends: a call without a line belongs to a message that still
+    streams, and a denied call that has one to an earlier message.
+    """
+    found = messages(path, denied | ({call} if isinstance(call, str) and call else set()))
+    return any(one in found and found[one] != found.get(call) for one in denied)
+
+
 # --- the markers ------------------------------------------------------------------------------------------
 
 class Markers:
     def __init__(self, config: Path, session: str, gate: str):
         base = str(snapshot.state_dir(config) / ("%s.%s" % (session, gate)))
-        self.first, self.asked, self.done = ("%s.%s.skill-gate" % (base, name) for name in ("first", "asked", "done"))
+        self.first, self.done = ("%s.%s.skill-gate" % (base, name) for name in ("first", "done"))
+        self.marks = ["%s.%d.skill-gate" % (base, n) for n in range(MARKS)]
 
     @staticmethod
     def make(path: str) -> Optional[bool]:
@@ -277,14 +323,17 @@ class Markers:
         return True
 
 
-def _denies(markers: Markers, gate: str, skills: List[str], seen: Transcript) -> bool:
-    if bare(skills[0]) in seen.loaded or gate in seen.delivered:
+def _denies(markers: Markers, gate: str, skills: List[str], seen: Transcript, event: dict) -> bool:
+    denied = seen.denied.get(gate)
+    if bare(skills[0]) in seen.loaded \
+            or denied and delivered(event["transcript_path"], denied, event.get("tool_use_id")):
         markers.make(markers.done)
         return False
-    made = markers.make(markers.asked)
-    if made is False:
-        made = markers.make(markers.done)
-    return made is True
+    for mark in markers.marks:
+        made = markers.make(mark)
+        if made is not False:
+            return made is True
+    return False
 
 
 def decide(event: dict, config: Path) -> Optional[str]:
@@ -306,7 +355,7 @@ def decide(event: dict, config: Path) -> Optional[str]:
     if not gates:
         return None
     seen = Transcript(event["transcript_path"], {bare(s) for gate in gates for s in skills[gate]})
-    denied = [gate for gate in gates if _denies(markers[gate], gate, skills[gate], seen)]
+    denied = [gate for gate in gates if _denies(markers[gate], gate, skills[gate], seen, event)]
     if not denied:
         return None
     missing = dict.fromkeys(s for gate in denied for s in skills[gate] if bare(s) not in seen.loaded)

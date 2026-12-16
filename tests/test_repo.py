@@ -424,8 +424,8 @@ class HookFileTests(unittest.TestCase):
         found = [(group["matcher"], handler.get("if")) for event, group, handler in hook_handlers(
             ROOT / "plugins" / "rigger-core" / "hooks" / "hooks.json") if "skill_gate.py" in handler["command"]]
         self.assertEqual(found, [
-            ("Edit|Write", None), ("Agent", None), ("Bash", "Bash(*commit*)"), ("Bash", "Bash(*gh *pr *)"),
-            ("PowerShell", "PowerShell(*commit*)"), ("PowerShell", "PowerShell(*gh *pr *)")])
+            ("Edit|Write", None), ("Agent", None), ("Bash", "Bash(*commit*)"), ("Bash", "Bash(*gh* pr *)"),
+            ("PowerShell", "PowerShell(*commit*)"), ("PowerShell", "PowerShell(*gh* pr *)")])
 
     def test_the_report_shadow_command_writes_its_row_through_the_launcher(self):
         found = self.report_shadow_handlers()

@@ -255,6 +255,19 @@ class FitTests(unittest.TestCase):
     ENABLED = frozenset({"rigger-core", "rigger-rules", "rigger-platform", "rigger-testing", "rigger-wp", "superpowers",
                          "x"})
 
+    def test_shown_holds_the_rows_that_stay_when_they_alone_overflow(self):
+        rows, sources, _, slots = _real_rows(at_caps(12))
+        kept = [row.id for row in rows if row.id.startswith("r0")]  # ten rows at the caps that nothing may drop
+        sources.update({row_id: "L1:rigger-defaults.json" for row_id in kept})
+        shown = []
+        text, _ = render.render(SECTION, merged(rows, enabled=self.ENABLED, slots=slots, shown=shown,
+                                                row_sources=sources, fits=render.fits_part(ROOT, assemble._identity)))
+        self.assertFalse(render.fits_part(ROOT, assemble._identity)(text), "the rows that stay overflow the part")
+        found = [row.id for row, _ in shown]
+        self.assertEqual([row_id for row_id in found if row_id in kept], kept)
+        self.assertFalse({"r10", "r11"} & set(found))
+        self.assertEqual(len(found), len([line for line in text.splitlines() if line.startswith(b"| ")]) - 1)
+
     def test_probe_scenarios_keep_the_table_in_a_part(self):
         scenarios = [("10 rows at the caps", at_caps(10)), ("50 moderate rows", moderate(50)),
                      ("10 rows of quotes at the caps", at_caps(10, '"'))]

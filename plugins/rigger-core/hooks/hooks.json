@@ -124,14 +124,14 @@
         "matcher": "Bash",
         "hooks": [
           { "type": "command", "if": "Bash(*commit*)", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/py.sh\" -S \"${CLAUDE_PLUGIN_ROOT}/tools/skill-gate/skill_gate.py\" || true", "timeout": 20 },
-          { "type": "command", "if": "Bash(*gh *pr *)", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/py.sh\" -S \"${CLAUDE_PLUGIN_ROOT}/tools/skill-gate/skill_gate.py\" || true", "timeout": 20 }
+          { "type": "command", "if": "Bash(*gh* pr *)", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/py.sh\" -S \"${CLAUDE_PLUGIN_ROOT}/tools/skill-gate/skill_gate.py\" || true", "timeout": 20 }
         ]
       },
       {
         "matcher": "PowerShell",
         "hooks": [
           { "type": "command", "if": "PowerShell(*commit*)", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/py.sh\" -S \"${CLAUDE_PLUGIN_ROOT}/tools/skill-gate/skill_gate.py\" || true", "timeout": 20 },
-          { "type": "command", "if": "PowerShell(*gh *pr *)", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/py.sh\" -S \"${CLAUDE_PLUGIN_ROOT}/tools/skill-gate/skill_gate.py\" || true", "timeout": 20 }
+          { "type": "command", "if": "PowerShell(*gh* pr *)", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/py.sh\" -S \"${CLAUDE_PLUGIN_ROOT}/tools/skill-gate/skill_gate.py\" || true", "timeout": 20 }
         ]
       }
     ],

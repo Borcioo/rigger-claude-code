@@ -25,7 +25,7 @@ format. Releases are tagged `v<version>`.
 ### Added
 
 - rigger-core: the skill gate. A main session that commits, opens or merges a pull request, edits a test file or
-  WordPress PHP, or dispatches a second subagent without having loaded the skill its trigger table names is asked once
+  WordPress PHP, or dispatches a second subagent without having loaded the skill its trigger table names is asked
   to load it. The repeated call passes. Config key `skill_gate.enabled: false` turns it off.
 
 ### Changed

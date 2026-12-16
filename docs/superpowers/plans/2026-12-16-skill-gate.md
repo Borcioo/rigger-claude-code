@@ -42,16 +42,20 @@ later call passes, loaded or not.
 - **Denied until the reason reached the model.** When several hooks deny one call, the model gets one reason, so a
   denial may go unseen. Calls of one message cannot react to each other's denial. So a denial counts as delivered only
   when an error result in the transcript holds our text and its call belongs to another message than the current call.
-  A message is the pair (`message.id`, `requestId`) of an assistant line. Per gate, in this order:
+  A message is the pair (`message.id`, `requestId`) of an assistant line; a missing `requestId` compares as missing. Per gate, in this order:
   1. `<session>.<gate>.done.skill-gate` exists: allow, before the snapshot or the transcript is read.
   2. `agents` only: the dispatch that makes `<session>.agents.first.skill-gate` is allowed.
   3. The skill is loaded: make `done`, allow.
-  4. A denial was delivered in another message, both messages known: make `done`, allow.
-  5. A denial is in the transcript, but the current call's message or the denied call's is not known: deny if this call
-     makes `<session>.<gate>.again.skill-gate`, else allow. A repeat that streams is so asked at most once more.
-  6. Otherwise deny if this call makes one of `<session>.<gate>.<0 to 11>.skill-gate`, else allow.
+  4. A denial was delivered: the transcript holds an error result with our text, the assistant line of its call names a
+     message, and that message is not the current call's. A current call without a line of its own belongs to a message
+     that still streams; none of that message's lines are there yet, so a denied call that has a line is from an earlier
+     one. Make `done`, allow.
+  5. Otherwise deny if this call makes one of `<session>.<gate>.<0 to 11>.skill-gate`, else allow.
+- This rests on the lines of a message landing together. A Claude Code version that writes them one by one could let a
+  sibling through; the paced stub session shows it.
 - **Why 12:** the bound only stops an endless denial (a proxy that repeats ids, another hook that hides every reason).
-  It must hold every call of one message: the widest of 14 days held 9. A call that matches both `if` filters runs the
+  It must hold every call of one message: the widest of 14 days held 9. A gateway that gives every message one id and
+  sends no request id is asked 12 times. A call that matches both `if` filters runs the
   gate twice and uses two; it needs no rule of its own, as both processes deny and nothing is marked `done`.
 - Every marker is an empty file made with `O_EXCL` before anything is printed; one that cannot be made allows.
   `snapshot.cleanup` deletes markers and snapshots after 14 days, so a session that old may be asked again.
@@ -62,10 +66,12 @@ later call passes, loaded or not.
 
 - The lines of a message reach the transcript together, when the message ends. A hook of an earlier call of a message
   that still streams finds nothing of that message, its own call included (the line came 1.5 and 3.0 s later). The last
-  call, and every call when the message arrives at once, finds its own line at the start. So a single repeated call
-  takes step 4. Step 5 covers other versions and a repeat that is not the last call of its message.
+  call, and every call when the message arrives at once, finds its own line at the start. In 168 hook
+  starts none saw a sibling's result without its own line.
 - First gated message of a session with three or more calls of one gate: agents 21 of 212, tests 14 of 138, wp 13 of 70,
   git 0 of 349. So siblings have to be held, not let through after two.
+- The first gated call was not the last tool call of its message in 1,053 of 1,300 messages (tests), 702 of 1,671 (wp),
+  1,243 of 3,978 (agents) and 809 of 5,402 (git). So a repeat usually streams, and must pass then too.
 - 258,251 calls in 120,917 messages: no call under two messages, no message with two `requestId`s, none without one.
 
 - **Fails open:** any error prints nothing and the wiring ends in `|| true`, without `onFailure`.
@@ -76,6 +82,7 @@ later call passes, loaded or not.
 **Decisions**
 
 - Deny, not `additionalContext`: the added text reaches the model with the tool's result, after the action.
+- A load in the same message counts, so a call after it may run although an earlier one was denied (19 messages of 14 days).
 - A load before a compaction counts: Claude Code attaches loaded skills again, up to a cap.
 - No gate for PHP commands (32 of 33 sessions never loaded the skill, and the commands read were right without it) and
   none for UI files (1 miss in 3).
@@ -149,25 +156,25 @@ the WordPress and agent gates.
 Findings: a sibling's denial counted as delivered (Important), one call that matches both filters spent both denials
 (Important), and tests, claims and missed commands below.
 
-- [ ] `skill_gate.py`: the order above. `Transcript` keeps the ids of denied calls per gate; `messages(path, ids)` is the
+- [x] `skill_gate.py`: the order above. `Transcript` keeps the ids of denied calls per gate; `messages(path, ids)` is the
       second pass: assistant lines only, first one wins, an id that is not a string is unknown.
-- [ ] Stub: `sse` gives every message its own id; a script entry may be a list of blocks (one message) and the handler
+- [x] Stub: `sse` gives every message its own id; a script entry may be a list of blocks (one message) and the handler
       can pause between blocks. Session tests, each with both pacings where it says so:
-      three commits in one message, none runs, the repeat commits (both); four test-file writes in one message, none
-      runs (at once); two commits with a pause, the second does not run (paced); `git commit && gh pr create` whose reason another hook hides is asked for
+      three commits in one message, none runs, the repeat commits (both); the same three repeated in one message all run (both, and without `request-id`); a repeated commit followed by `git log` runs (paced); `git commit && gh pr create` whose reason another hook hides is asked for
       again; `gh.exe pr new` starts the gate.
-- [ ] Unit rows: steps 4 to 6 with the message known and unknown on each side; the same `message.id` with another
-      `requestId` is another message; a user line or a line of another type that quotes a call is no message; 12 denials, then allow;
-      numbered marker, `again` and `done` that cannot be made; two handlers of one call both deny and the next call is denied.
-- [ ] `test_parallel_hooks…`: every child's stdin is closed before any output is read. Red run: `made is not None`.
-- [ ] Commands: `.lower()` back for the program name, with a test; `*gh* pr *` in both `if`s, so `gh.exe` starts the gate;
+- [x] Unit rows: step 4 with each side's line there, missing and naming no message; the same `message.id` with another
+      `requestId` is another message; a user line or a line of another type that quotes a call is no message; 12 denials,
+      then allow; markers that cannot be made.
+- [x] `test_parallel_hooks…`: 16 children, every stdin closed before any output is read, 12 denials. Red run: `made is not None`.
+- [x] Commands: `.lower()` back for the program name, with a test; `*gh* pr *` in both `if`s, so `gh.exe` starts the gate;
       `git -C ${DIR} commit`, `git commit>log`, `2>/dev/null git commit`, `[string]$x = git commit`, `$r.out = git commit`
-      and `$m += git commit` recognised. Known limit, in the README: `$'…\'…'` quoting.
-- [ ] Linear reader: here-string pieces are joined once, assignments are skipped by index; both shapes join the time test.
-- [ ] `gates`: assert `shown` where module rows alone overflow the part, and `gates` where the main and the subagent table
+      and `$m += git commit` recognised. Files: `hooks/hooks.json`, `tests/test_repo.py`.
+      Known limits, in the README: `$'…'` quoting, `exec`, `nohup`, `return`, backticks.
+- [x] Linear reader: here-string pieces are joined once, assignments are skipped by index; both shapes join the time test.
+- [x] `gates`: assert `shown` where module rows alone overflow the part, and `gates` where the main and the subagent table
       differ. Red runs: `printed(high, line=False)` → `build`, `main.shown` → `sub.shown`.
-- [ ] README, CHANGELOG, the docstring and the latency cases follow. `scripts/sweep.py` on every changed file before the gate.
-- [ ] The commit's `Test-change:` trailer names the tests the fix round removed: the same-message rule, the two-handler test,
+- [x] README, CHANGELOG, the docstring and the latency cases follow. `scripts/sweep.py` on every changed file before the gate.
+- [x] The commit's `Test-change:` trailer names the tests the fix round removed: the same-message rule, the two-handler test,
       the `done`-failure case, and what replaces each.
 
 **Merge:** alone

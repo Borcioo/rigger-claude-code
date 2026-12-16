@@ -89,8 +89,8 @@ worker mail, and every turn whose start cannot be read (a 2 s bound), are held. 
 ## Skill gate
 
 A main session's first action of a kind below is denied when the skill of its trigger row is not loaded. The reason names
-the skills; the repeated call passes, loaded or not. Of several such calls in one message, the first two are denied
-(for dispatches, the second and third) and the rest may run.
+the skills; the repeated call passes, loaded or not. Calls of one message are denied together (a first message of several
+dispatches runs one of them), and repeated together they run.
 
 | Action | Trigger row |
 |---|---|
@@ -102,12 +102,13 @@ the skills; the repeated call passes, loaded or not. Of several such calls in on
 - **Loaded** means the session's transcript holds a successful `Skill` call, a typed `/<skill>` or a read of its `SKILL.md`,
   for the row's first skill. The skills are those your rules' table shows, so config `triggers` and `slots` change them;
   a row the table does not show has no gate.
-- **At most two denials per row and session:** the second only while the first reason has not reached the model (another hook
-  denied the same call and its reason was shown, or both calls came in one message). The markers are `<config dir>/rigger/state/<session id>.<gate>.*.skill-gate`, deleted after 14 days.
+- **Denied until the model has the reason.** Claude Code passes on one reason when several hooks deny a call, so the gate
+  asks again while its own reason has not reached the model, at most 12 times per row and session. The markers are
+  `<config dir>/rigger/state/<session id>.<gate>.*.skill-gate`, deleted after 14 days.
 - **Never gated:** subagents, a file outside a git working tree, a forked session before its first compaction, and
   any session where something the gate needs is missing or unreadable.
-- **Not recognised:** a command behind a wrapper with arguments (`timeout 60 git commit`), a quoted program path, and
-  `git -C $(…) commit`.
+- **Not recognised:** a command behind a wrapper (`timeout 60 git commit`, `nohup`, `exec`, `return`), in backticks or after
+  a `$'…'` string, a quoted program path, and `git -C $(…) commit`.
 - **Off:** config key `skill_gate.enabled: false` (levels 2 to 4, default `true`), from the next new or cleared session.
 
 ## Rules assembly

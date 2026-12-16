@@ -17,19 +17,19 @@ import skill_gate  # noqa: E402
 import snapshot  # noqa: E402
 
 SCRIPT = HERE.parent / "skill_gate.py"
+BACKSLASH = chr(92)  # spelled out before a name it reads as a private path to scripts/sweep.py
 GATES = {
     "rigger-core.git-workflow": ["rigger-core:git-workflow", "acme:git-process"],
     "rigger-core.testing": ["rigger-testing:testing", "superpowers:test-driven-development"],
     "rigger-wp.rigger-wp-traps": ["rigger-wp:rigger-wp-traps"],
     "rigger-core.orchestrating-subagents": ["rigger-core:orchestrating-subagents"],
 }
-ASK = " with the Skill tool, then repeat this call. Asked once per session; if no skill fits this step, " \
-      "repeat the call as it is."
+ASK = " with the Skill tool, then repeat this call. If no skill fits this step, repeat the call as it is."
 GIT_ASK = "skill-gate[git]: load `rigger-core:git-workflow` and `acme:git-process`" + ASK
 
 
-def use(call, name, message="m0", **given):
-    return {"type": "assistant", "message": {"id": message, "role": "assistant", "content": [
+def use(call, name, message="m0", request="r0", **given):
+    return {"type": "assistant", "requestId": request, "message": {"id": message, "role": "assistant", "content": [
         {"type": "tool_use", "id": call, "name": name, "input": given}]}}
 
 
@@ -93,14 +93,17 @@ class MatchTests(Base):
                "gh -R o/r pr create", "gh pr -R o/r merge 5 --squash", "git add . && gh pr merge 7",
                "cat <<'EOF' > m && git commit -F m\nit's\nEOF", "cat <<EOF\ndon't\nEOF\ngit commit",
                "git commit -m \"$(cat <<'EOF'\nsay \"hi\"\nEOF\n)\"", "git.exe commit",
-               "echo 'a\\'; git commit", "cat <<<EOF\ngit commit\nEOF", "cat <<\\EOF\nit's\nEOF\ngit commit",
+               "echo 'a\\'; git commit", "cat <<<EOF\ngit commit\nEOF", "cat <<" + BACKSLASH + "EOF\nit's\nEOF\ngit commit",
                "cat <<END-X\nit's\nEND-X\ngit commit", "cat m | git commit -F -", "{ git commit; }",
                "true & git commit", "echo a#b; git commit", "git --git-dir d commit", "git --work-tree d commit",
                "git --namespace n commit", "gh --repo o/r pr create", "gh.exe pr new",
-               "cat <<A <<B\nit's\nA\nit's\nB\ngit commit", "git \\\r\n  commit"]
+               "git -C ${DIR} commit", "git commit>log", "2>/dev/null git commit", "git commit 2>&1 | tail -1",
+               "2>&1 git commit", "> log git commit",
+               "echo a > b && git commit", "Git commit",
+               "cat <<A <<B\nit's\nA\nit's\nB\ngit commit", "git " + BACKSLASH + "\r\n  commit"]
         no = ["git commit-tree x", "git log --grep commit", "echo 'git commit'", 'rg "git commit"', "echo git commit",
               "cat <<EOF\ngit commit\nEOF", "cat <<-'X'\n\tgit commit\n\tX", "# git commit", "git status # git commit",
-              "gh pr view 5", "gh pr checks", "gh issue create", "git show HEAD:commit", "git merge-base a b", "",
+              "gh pr view 5", "gh pr checks", "gh issue create", "git show HEAD:commit", "git merge-base a b", "", "echo a > git commit", "cat < git commit", "git status >commit",
               "echo \"a\ngit commit\""]
         yes += [word + " git commit" for word in ("if", "then", "else", "elif", "while", "until", "do", "!", "time",
                                                   "env", "sudo", "command")]
@@ -109,12 +112,14 @@ class MatchTests(Base):
                 self.assertEqual(skill_gate.commits(command, False), want)
 
     def test_powershell_quoting(self):
-        cases = [("git add .; git commit -m 'C:\\'", True), ("Set-Content 'C:\\'; git commit -m \"a\"", True),
+        cases = [("git add .; git commit -m 'dir\\'", True), ("Set-Content 'dir\\'; git commit -m \"a\"", True),
                  ("git commit -F - @'\nx\n'@", True), ("$m = @'\nit's\ngit commit\n'@", False),
                  ("$m = @\"\nit's\n\"@; git commit", True), ("Write-Output `\"; git commit", True),
                  ("Write-Output 'git commit'", False), ("$x = git commit -m a 2>&1", True),
                  ("$env:A='b'; $u = gh pr create --fill", True), ("$x=git commit", True),
                  ("$m = @\"\nsay \"hi\ngit commit\n\"@", False), ("$m = @'\nit's\n'@; git commit", True),
+                 ("[string]$x = git commit", True), ("$r.out = git commit", True), ("$m += git commit", True),
+                 ("$a[0] = git commit", True), ("Git commit", True), ("$x = 'git commit'", False),
                  ("if ($y) {git commit}", True), ("$m = @'\nit's\n'@ + @'\nit's\n'@; git commit", True)]
         for command, want in cases:
             with self.subTest(command=command):
@@ -123,7 +128,10 @@ class MatchTests(Base):
     def test_hostile_input_is_read_in_linear_time(self):
         # 400,000 characters: one scan of the rest per opener would take minutes.
         for text, powershell in (("<<a " * 100000 + "commit", False), ("<<a\n" * 100000 + "commit", False),
-                                 ("@'\n" * 130000 + "commit", True), ("$a=" * 130000 + "commit", True)):
+                                 ("@'\n" * 130000 + "commit", True), ("$a=" * 130000 + "commit", True),
+                                 ("@'\n" + "'@ @'\n" * 80000 + "'@; commit", True), ("a=1 " * 100000 + "commit", False),
+                                 ("git " + "-c a " * 80000 + "commit", False), ("1" * 400000 + ">commit", False),
+                                 ("${" * 200000 + "commit", False), ("$a[" * 130000 + "commit", True)):
             with self.subTest(text=text[:4]):
                 start = time.perf_counter()
                 skill_gate.commits(text, powershell)
@@ -177,7 +185,7 @@ class DecideTests(Base):
                 self.lines(*(first + [result("c1", text, True), use("c2", tool, "m2", **given)]))
                 self.assertIsNone(self.decide(tool, "c2", **given))
                 self.assertEqual(self.markers(), ["s1.%s.%s.skill-gate" % (gate, name) for name in (
-                    ("asked", "done", "first") if gate == "agents" else ("asked", "done"))])
+                    ("0", "done", "first") if gate == "agents" else ("0", "done"))])
                 self.transcript.unlink()  # a closed gate never opens the transcript
                 self.assertIsNone(self.decide(tool, "c3", **given))
                 self.lines()
@@ -186,13 +194,13 @@ class DecideTests(Base):
         text = self.decide("Write", file_path=str(self.repo / "plugins/a/tests/FooTest.php"))
         self.assertEqual(text, "skill-gate[tests,wp]: load `rigger-testing:testing` and "
                                "`superpowers:test-driven-development` and `rigger-wp:rigger-wp-traps`" + ASK)
-        self.lines(result("c1", text, True))
+        self.lines(use("c1", "Write", "m1"), result("c1", text, True))
         self.assertIsNone(self.decide("Write", "c2", file_path=str(self.repo / "plugins/a/tests/FooTest.php")))
 
     def test_what_counts_as_loaded(self):
         skill = use("k1", "Skill", skill="rigger-core:git-workflow")
         typed = "<command-message>x</command-message>\n<command-name>/rigger-core:git-workflow</command-name>"
-        read = use("k1", "Read", file_path="C:\\p\\skills\\git-workflow\\SKILL.md")
+        read = use("k1", "Read", file_path=BACKSLASH.join(["p", "skills", "git-workflow", "SKILL.md"]))
         loads = {
             "skill": [skill, result("k1")], "bare name": [use("k1", "Skill", skill="git-workflow"), result("k1")],
             "typed": [said(typed)], "read": [read, result("k1")],
@@ -225,12 +233,38 @@ class DecideTests(Base):
         self.lines(use("k1", "Skill", skill="acme:git-process"), result("k1"))
         self.assertEqual(self.commit(), "skill-gate[git]: load `rigger-core:git-workflow`" + ASK)
 
-    def test_undelivered_ask_is_repeated_once(self):
-        self.lines(use("c1", "Bash", "m1"))
-        self.assertEqual(self.commit(), GIT_ASK)
-        self.lines(use("c1", "Bash", "m1"), result("c1", "another hook's reason", True), use("c2", "Bash", "m2"))
-        self.assertEqual(self.commit("c2"), GIT_ASK)
-        self.assertIsNone(self.commit("c3"))
+    def test_a_reason_counts_from_the_next_message_on(self):
+        c1, c2, denied = use("c1", "Bash", "m1"), use("c2", "Bash", "m1"), result("c1", GIT_ASK, True)
+        hidden = result("c1", "another hook's reason", True)
+        blob = dict(use("c2", "Bash", "m2"), type="api-request-blob")
+        asks = {
+            "the whole message is there": [c1, c2, use("c3", "Bash", "m1")],
+            "a sibling's denial is there": [c1, denied, c2], "its reason was hidden": [c1, hidden, use("c2", "Bash", "m2")],
+            "the denied call has no line": [denied, use("c2", "Bash", "m2")],
+            "its line names no message": [use("c1", "Bash", None), denied, use("c2", "Bash", "m2")],
+            "another type of line names another message": [blob, c1, denied, c2],
+            "the first line wins": [c1, denied, c2, use("c2", "Bash", "m2")],
+            "a quoted call is no line": [said(json.dumps(c1)), denied, use("c2", "Bash", "m2")],
+        }
+        passes = {
+            "the next message": [c1, denied, use("c2", "Bash", "m2")],
+            "the next message, still streaming": [c1, denied],
+            "the same id in another request": [c1, denied, use("c2", "Bash", "m1", "r1")],
+            "no request ids": [use("c1", "Bash", "m1", None), denied, use("c2", "Bash", "m2", None)],
+            "one reason of two was hidden": [c1, use("c0", "Bash", "m1"), hidden, result("c0", GIT_ASK, True),
+                                             use("c2", "Bash", "m2")],
+            "an earlier message and this one": [use("b1", "Bash", "m0"), result("b1", GIT_ASK, True), c1, denied, c2],
+        }
+        for cases, want in ((asks, GIT_ASK), (passes, None)):
+            for name, records in cases.items():
+                with self.subTest(name):
+                    self.fresh()
+                    self.lines(*records)
+                    self.assertEqual(self.commit("c2"), want)
+        self.lines(c1, denied)
+        for call in (None, "", 5):
+            self.fresh()
+            self.assertIsNone(self.commit(call), "a call without an id is in no message")
 
     def test_only_an_error_result_of_the_same_gate_delivers(self):
         for record in (result("c1", GIT_ASK), result("c1", GIT_ASK.replace("[git]", "[tests]"), True), said(GIT_ASK)):
@@ -241,29 +275,32 @@ class DecideTests(Base):
                 self.lines(use("c1", "Bash", "m1"), record, use("c2", "Bash", "m2"))
                 self.assertEqual(self.commit("c2"), GIT_ASK)
 
-    def test_at_most_two_denials_whatever_the_transcript_holds(self):
-        # Calls of one message run their hooks before the transcript holds them; a proxy may repeat every id.
-        for call in ("c%d", "c"):
-            with self.subTest(call=call):
+    def test_denials_end(self):
+        # The transcript never holds a reason, or a gateway gives every message one id.
+        for name, records in (("no line", []), ("one id", [use("c", "Bash", "m1"), result("c", GIT_ASK, True)])):
+            with self.subTest(name):
                 self.fresh()
-                got = [self.commit(call % i if "%" in call else call) for i in range(5)]
-                self.assertEqual(got, [GIT_ASK, GIT_ASK, None, None, None])
+                self.lines(*records)
+                got = [self.commit("c") for _ in range(14)]
+                self.assertEqual(got, [GIT_ASK] * 12 + [None] * 2)
 
-    def test_parallel_hooks_deny_twice(self):
+    def test_parallel_hooks_keep_the_bound(self):
         data = json.dumps(self.event("Bash", command="git commit")).encode("utf-8")
         env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.config))
         running = [subprocess.Popen([sys.executable, "-I", "-S", str(SCRIPT)], stdin=subprocess.PIPE, env=env,
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(6)]
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(16)]
         for proc in running:
             proc.stdin.write(data)
-        out = [proc.communicate(timeout=60) for proc in running]
-        self.assertEqual((sum(b'"deny"' in o for o, _ in out), {e for _, e in out}), (2, {b""}))
-
-    def test_a_reason_delivered_through_a_sibling_counts(self):
-        both = [use("c1", "Bash", "m1"), use("c2", "Bash", "m1")]
-        self.commit()
-        self.lines(*(both + [result("c1", "another hook's reason", True), result("c2", GIT_ASK, True)]))
-        self.assertIsNone(self.commit("c3"))
+            proc.stdin.flush()
+        for proc in running:  # a hook starts its work when its input ends: all 16 now
+            proc.stdin.close()
+        out = []
+        for proc in running:
+            with proc.stdout:
+                out.append(proc.stdout.read())
+            proc.wait(60)
+        self.assertEqual((sum(b'"deny"' in text for text in out), out.count(b"")), (12, 4))
+        self.assertEqual(len(self.markers()), 12)
 
     def test_agents_count_from_the_second(self):
         for kind in ("Explore", "fork", "claude-code-guide", "web-fetch"):
@@ -301,8 +338,11 @@ class DecideTests(Base):
         try:
             self.assertIsNone(self.commit())
             self.assertEqual([self.decide("Agent", prompt="p") for _ in range(3)], [None] * 3)
+            self.lines(use("c1", "Bash", "m1"), result("c1", GIT_ASK, True))
+            self.assertIsNone(self.commit("c2"), "a delivered reason passes without its marker")
         finally:
             skill_gate.os.open = real
+        self.lines()
         self.assertEqual(self.commit(), GIT_ASK, "the control")
 
 

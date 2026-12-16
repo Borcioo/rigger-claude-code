@@ -166,6 +166,9 @@ def notices(lines):
             or "hook success: rigger: " in line]
 
 
+BLOCK_START = b"event: content_block_start\n"
+
+
 def tool_results(body):
     """Text of each tool_result block the request's last message carries, by tool_use id."""
     last = body["messages"][-1]
@@ -176,23 +179,25 @@ def tool_results(body):
     return found
 
 
-def sse(model, block, stop):
-    message = {"id": "msg_stub", "type": "message", "role": "assistant", "model": model, "content": [],
+def sse(model, blocks, stop):
+    """One message: a block, or a list of them."""
+    message = {"id": "msg_" + uuid.uuid4().hex, "type": "message", "role": "assistant", "model": model, "content": [],
                "stop_reason": None, "stop_sequence": None, "usage": USAGE}
-    start = dict(block)
-    if block["type"] == "text":
-        start["text"] = ""
-        delta = {"type": "text_delta", "text": block["text"]}
-    else:
-        start["input"] = {}
-        delta = {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}
-    events = [("message_start", {"type": "message_start", "message": message}),
-              ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": start}),
-              ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": delta}),
-              ("content_block_stop", {"type": "content_block_stop", "index": 0}),
-              ("message_delta", {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None},
-                                 "usage": {"output_tokens": 5}}),
-              ("message_stop", {"type": "message_stop"})]
+    events = [("message_start", {"type": "message_start", "message": message})]
+    for index, block in enumerate(blocks if isinstance(blocks, list) else [blocks]):
+        start = dict(block)
+        if block["type"] == "text":
+            start["text"] = ""
+            delta = {"type": "text_delta", "text": block["text"]}
+        else:
+            start["input"] = {}
+            delta = {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}
+        events += [("content_block_start", {"type": "content_block_start", "index": index, "content_block": start}),
+                   ("content_block_delta", {"type": "content_block_delta", "index": index, "delta": delta}),
+                   ("content_block_stop", {"type": "content_block_stop", "index": index})]
+    events += [("message_delta", {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None},
+                                  "usage": {"output_tokens": 5}}),
+               ("message_stop", {"type": "message_stop"})]
     return b"".join(("event: %s\ndata: %s\n\n" % (name, json.dumps(data))).encode("utf-8") for name, data in events)
 
 
@@ -554,8 +559,8 @@ def plugin_hook_lines(debug, event, plugin):
 
 
 class ScriptHandler(BaseHTTPRequestHandler):
-    """The n-th main-loop request (one whose tools hold Bash) gets the server's script[n] (one tool_use block),
-    every other request end_turn text."""
+    """The n-th main-loop request (one whose tools hold Bash) gets the server's script[n] (one tool_use block, or
+    a list of them as one message), every other request end_turn text."""
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *args):
@@ -565,8 +570,14 @@ class ScriptHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        if self.server.request_ids:
+            self.send_header("request-id", "req_" + uuid.uuid4().hex)
         self.end_headers()
-        self.wfile.write(body)
+        for index, piece in enumerate(body.split(BLOCK_START)):
+            if index > 1:
+                time.sleep(self.server.pause)
+            self.wfile.write(BLOCK_START + piece if index else piece)
+            self.wfile.flush()
 
     def do_HEAD(self):
         self.send_response(200)
@@ -602,10 +613,11 @@ class QuietFiles(SimpleHTTPRequestHandler):
 
 
 def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=TIMEOUT, command_name=None,
-                     tools="Bash"):
+                     tools="Bash", pause=0, request_ids=True):
     """One session with `names` from --plugin-dir and as module roots; returns (main-loop request bodies, debug
     log text). Config and plugin cache are tmp/cfg-<label> and tmp/cache-<label>. With `command_name` the prompt
-    is `/<command_name> <probe word>`; `tools` goes to --allowedTools."""
+    is `/<command_name> <probe word>`; `tools` goes to --allowedTools. `pause`: seconds between
+    two blocks of one message; `request_ids`: send the header of that name."""
     probe = "probe-" + uuid.uuid4().hex
     settings = tmp / "settings.json"
     settings.write_text(json.dumps({"claudeMdExcludes": ["**/CLAUDE.md"]}), encoding="utf-8")
@@ -626,6 +638,7 @@ def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=T
         command += ["--plugin-dir", str(PLUGINS / name)]
     server = QuietServer(("127.0.0.1", 0), ScriptHandler)
     server.requests, server.script, server.lock = [], script, threading.Lock()
+    server.pause, server.request_ids = pause, request_ids
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -946,9 +959,9 @@ class SkillGateSessionTests(unittest.TestCase):
         self.repo.mkdir()
         subprocess.run(["git", "init", "-q"], cwd=str(self.repo), env=self.git_env, check=True, timeout=60)
 
-    def session(self, label, script):
+    def session(self, label, script, **how):
         return scripted_session(self, self.tmp, label, ("rigger-core", "rigger-testing"), script, self.repo, self.git,
-                                tools=self.TOOLS)
+                                tools=self.TOOLS, **how)
 
     def commits(self):
         log = subprocess.run(["git", "rev-list", "--all", "--count"], cwd=str(self.repo), env=self.git_env,
@@ -956,8 +969,19 @@ class SkillGateSessionTests(unittest.TestCase):
         return int(log.stdout.decode().strip())
 
     @staticmethod
-    def commit(call):
-        return bash_use(call, "git commit -q --allow-empty -m one")
+    def commit(call, then=""):
+        return bash_use(call, "git commit -q --allow-empty -m one" + then)
+
+    def compete(self, label):
+        """Another hook denies the session's first Bash call later than the gate, so its reason is the one shown."""
+        script = self.tmp / "competitor.py"
+        script.write_text(COMPETITOR, encoding="utf-8")
+        config = self.tmp / ("cfg-" + label)
+        config.mkdir()
+        command = '"%s" "%s" "%s"' % tuple(p.as_posix() for p in (
+            Path(sys.executable), script, self.tmp / ("denied-" + label)))
+        (config / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]}}), encoding="utf-8")
 
     def asks(self, requests, call, gate, skills):
         text = tool_result(requests, call)
@@ -1000,19 +1024,45 @@ class SkillGateSessionTests(unittest.TestCase):
         self.assertEqual(self.commits(), 1)
 
     def test_a_reason_hidden_by_another_hook_is_given_again(self):
-        script = self.tmp / "competitor.py"
-        script.write_text(COMPETITOR, encoding="utf-8")
-        config = self.tmp / "cfg-hidden"
-        config.mkdir()
-        command = '"%s" "%s" "%s"' % tuple(p.as_posix() for p in (Path(sys.executable), script, self.tmp / "denied"))
-        (config / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [
-            {"matcher": "Bash", "hooks": [{"type": "command", "command": command}]}]}}), encoding="utf-8")
+        self.compete("hidden")
         requests, _ = self.session("hidden", [self.commit("toolu_c%d" % i) for i in (1, 2, 3)])
         self.assertIn("COMPETITOR", tool_result(requests, "toolu_c1") or "")
         self.passes(requests, "toolu_c1")
         self.asks(requests, "toolu_c2", "git", "`rigger-core:git-workflow`")
         self.passes(requests, "toolu_c3")
         self.assertEqual(self.commits(), 1)
+
+    def test_a_call_both_filters_match_is_asked_for_again_when_hidden(self):
+        self.compete("both")
+        requests, _ = self.session("both", [self.commit("toolu_c1", " && gh pr create --help"), self.commit("toolu_c2"),
+                                            self.commit("toolu_c3")])
+        self.assertIn("COMPETITOR", tool_result(requests, "toolu_c1") or "")
+        self.asks(requests, "toolu_c2", "git", "`rigger-core:git-workflow`")
+        self.passes(requests, "toolu_c3")
+        self.assertEqual(self.commits(), 1)
+
+    def test_calls_of_one_message_wait_together_and_repeat_together(self):
+        # The transcript gets a message's lines when it ends: with a pause, the first hooks find none of them.
+        def three(letter):
+            return [self.commit("toolu_%s%d" % (letter, i)) for i in (1, 2, 3)]
+        for n, how in enumerate(({}, {"pause": 1.5}, {"request_ids": False}), 1):
+            with self.subTest(**how):
+                requests, _ = self.session("wide%d" % n, [three("c"), three("d")], **how)
+                for i in (1, 2, 3):
+                    self.asks(requests, "toolu_c%d" % i, "git", "`rigger-core:git-workflow`")
+                    self.passes(requests, "toolu_d%d" % i)
+                self.assertEqual(self.commits(), 3 * n)
+
+    def test_a_repeat_with_another_call_after_it_runs(self):
+        requests, _ = self.session("then", [self.commit("toolu_c1"), [
+            self.commit("toolu_c2"), bash_use("toolu_l1", "git log --oneline")]], pause=1.5)
+        self.asks(requests, "toolu_c1", "git", "`rigger-core:git-workflow`")
+        self.passes(requests, "toolu_c2")
+        self.assertEqual(self.commits(), 1)
+
+    def test_gh_exe_starts_the_gate(self):
+        requests, _ = self.session("ghexe", [bash_use("toolu_g1", "gh.exe pr new --help")])
+        self.asks(requests, "toolu_g1", "git", "`rigger-core:git-workflow`")
 
 
 if __name__ == "__main__":
