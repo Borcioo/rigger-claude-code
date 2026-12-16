@@ -721,18 +721,21 @@ class ShellwiseSessionTests(unittest.TestCase):
                                            {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}, command_name="injects")
         return cwd, [line.strip() for part in strings(requests[0]) for line in part.splitlines()], debug
 
-    def test_an_injected_command_the_guard_cannot_check_in_time_is_refused(self):
-        """Enough injected commands in one skill time their hooks out; a binary slower than the timeout stands in."""
-        root = self.install("slow")
-        slow = self.tmp / "slow-shellwise"
-        slow.write_bytes(b"#!/bin/sh\nsleep %d\n" % HANG)
-        os.chmod(str(slow), 0o755)
-        (root / "current").write_bytes(str(slow).encode("utf-8") + b"\n")
-        cwd, body, _ = self.skill_session("slow", "bash", "late: !`echo ran > m3t.txt`\n")
-        late = [line for line in body if line.startswith("late: ")]
-        self.assertEqual(len(late), 1, late)
-        self.assertFalse((cwd / "m3t.txt").exists(), "the unchecked command ran")
-        self.assertIn("[not run: ", late[0])
+    def test_an_injected_command_the_guard_cannot_check_is_refused(self):
+        """Enough injected commands in one skill time their hooks out; a binary slower than the timeout stands in. One
+        killed by a signal stands in for an access violation, whose status reads as success under Git Bash."""
+        for label, failure in (("slow", "sleep %d" % HANG), ("killed", "kill -SEGV $$")):
+            with self.subTest(guard=label):
+                root = self.install(label)
+                stand_in = self.tmp / (label + "-shellwise")
+                stand_in.write_bytes(("#!/bin/sh\n%s\n" % failure).encode("utf-8"))
+                os.chmod(str(stand_in), 0o755)
+                (root / "current").write_bytes(str(stand_in).encode("utf-8") + b"\n")
+                cwd, body, _ = self.skill_session(label, "bash", "late: !`echo ran > m3t.txt`\n")
+                late = [line for line in body if line.startswith("late: ")]
+                self.assertEqual(len(late), 1, late)
+                self.assertFalse((cwd / "m3t.txt").exists(), "the unchecked command ran")
+                self.assertIn("[not run: ", late[0])
 
     def test_a_skills_injected_command_is_denied(self):
         """PreToolUse never fires for a skill's own `!` commands; PreSkillShellCommand does, from Claude Code 2.1.332."""

@@ -217,7 +217,7 @@ class WiringTests(LauncherCase):
             # A skill's injected commands fire no PreToolUse. They start all at once, as many as the skill's author
             # wrote, so enough of them time the hooks out: a timeout refuses the command.
             "PreSkillShellCommand": [{"matcher": "Bash|PowerShell", "hooks": [
-                {"type": "command", "command": GUARDED, "timeout": 15, "onFailure": "block"}]}],
+                {"type": "command", "command": GUARDED_CALL, "timeout": 15, "onFailure": "block"}]}],
         }})
         self.assertNotIn("|| true", GUARDED)
 

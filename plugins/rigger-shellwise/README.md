@@ -20,8 +20,8 @@ fills rigger-core's `shell-guard` slot and fails closed (`failure_mode: closed`)
   From shellwise 0.3.0 on `# shellwise: allow` has no effect in an injected command, since the skill's
   author wrote it, not you. After an update the old binary, which accepts it, stays until 0.3.0 is installed.
 - A command the guard could not check is refused: the hook passed its 15 s timeout, or the binary exits with
-  an error, crashes or cannot start. One gap: on Windows a command a skill injects still runs when the binary
-  dies of an access violation.
+  an error, crashes or cannot start. One gap: a command still runs when the binary exits 0 with a reply that is
+  not valid JSON.
 - If the guard fails on every call, Claude has no shell: delete `shellwise/current` in the plugin data folder
   (`~/.claude/plugins/data/rigger-shellwise-rigger/`) to run unguarded at once, until a session start downloads
   the binary again, or run `claude plugin disable rigger-shellwise@rigger` in your own terminal and start a new

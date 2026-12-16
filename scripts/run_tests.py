@@ -105,6 +105,8 @@ TIMEOUTS = {
     "tests/test_assembly_golden.py": 300,  # 507 sh and 302 python starts; 33 s alone, 45-65 s in the gate
     # 580 git and 375 hook (python) starts, each hook run starting git again; 110 s alone
     "plugins/rigger-testing/tools/weak-test-guard/tests/test_weak_test_guard.py": 300,
+    # real claude sessions on the stub API; 135 s alone with SHELLWISE_ASSETS set
+    "plugins/rigger-core/tools/assemble/tests/test_stub_session.py": 300,
 }
 KILL_TIMEOUT = 10
 # At most this many failed files are rerun alone; more is a real break, not load.
