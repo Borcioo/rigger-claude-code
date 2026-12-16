@@ -40,6 +40,8 @@ class RenderContext:
     rows: Optional[List[TriggerRow]] = None
     enabled: Optional[FrozenSet[str]] = None
     table_seen: Optional[List[str]] = None
+    # Filled with the rows the table printed, each with its resolved entries.
+    shown: Optional[List[Tuple[TriggerRow, List[str]]]] = None
     # The config level that set each row ("L2:<module>", "L3:<file>", "L4:<file>"), the module or
     # level-1 row a config row replaced, and whether a rendered section fits one hook part.
     row_sources: Optional[Dict[str, str]] = None
@@ -238,10 +240,13 @@ def _fitted_table(ctx: RenderContext, before: bytes, after: bytes) -> bytes:
     queue = [row.id for prefix in DROP_ORDER for row, _ in reversed(pairs)
              if sources.get(row.id, "").startswith(prefix)]
 
-    def build(count: int, line: bool = True) -> bytes:
+    def rows_left(count: int) -> List[Tuple[TriggerRow, List[str]]]:
         dropped = set(queue[:count])
         rows = [replaced.get(row.id) if row.id in dropped else row for row, _ in pairs]
-        kept = visible([row for row in rows if row is not None], ctx.slots, ctx.enabled)
+        return visible([row for row in rows if row is not None], ctx.slots, ctx.enabled)
+
+    def build(count: int, line: bool = True) -> bytes:
+        kept = rows_left(count)
         text = HEADER + _row_lines(kept) if kept else b""
         if count and line:
             names = []  # type: List[str]
@@ -253,18 +258,23 @@ def _fitted_table(ctx: RenderContext, before: bytes, after: bytes) -> bytes:
             text += ("\n" + LEFT_OUT.format(count=count, files=files) + "\n").encode("utf-8")
         return text
 
+    def printed(count: int, line: bool = True) -> bytes:
+        if ctx.shown is not None:
+            ctx.shown.extend(rows_left(count))
+        return build(count, line)
+
     def fits(count: int) -> bool:
         return ctx.fits is None or ctx.fits(before + build(count) + after)
 
     if fits(0):
-        return build(0)
+        return printed(0)
     low, high = 0, len(queue)  # build(low) does not fit; build(high) does
     if not fits(high):
-        return build(high, line=False)  # module and level-1 rows outrank the line
+        return printed(high, line=False)  # module and level-1 rows outrank the line
     while high - low > 1:
         middle = (low + high) // 2
         if fits(middle):
             high = middle
         else:
             low = middle
-    return build(high)
+    return printed(high)

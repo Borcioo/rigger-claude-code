@@ -648,6 +648,34 @@ class SnapshotTests(Base):
         self.assertFalse(old.exists())
         self.assertTrue(recent.exists())
 
+    def test_gates_hold_the_skills_the_table_shows(self):
+        # rows keep every entry; gates drop a plugin that is not enabled and an empty slot, as the table does.
+        self.layout.rules_module()
+        rows = {"t.ghost": ["ghost:skill"], "t.mixed": ["ghost:skill", "rigger-core:git-workflow"],
+                "t.slot": ["slot:process.tdd", "my-skill"], "t.filled": ["slot:testing"]}
+        write_json(self.layout.config / "rigger" / "config.json", {"schema": 1, "triggers": {
+            name: {"before": "b " + name, "load": load} for name, load in rows.items()}})
+        self.layout.part(1, stdin=self.layout.hook_input(session_id="g1", source="startup"))
+        data = json.loads((self.layout.config / "rigger" / "state" / "g1.resolved.json").read_bytes())
+        self.assertEqual(data["gates"], {
+            "rigger-core.git-workflow": ["rigger-core:git-workflow"], "rigger-core.testing": ["rigger-testing:testing"],
+            "t.mixed": ["rigger-core:git-workflow"],
+            "t.slot": ["my-skill"], "t.filled": ["rigger-testing:testing"]})
+        self.assertIn("t.ghost", [row["id"] for row in data["rows"]])
+
+    def test_gates_come_from_the_main_table(self):
+        # Quotes double in the subagents' JSON parts, so their table drops rows the main one prints.
+        self.layout.rules_module()
+        write_json(self.layout.config / "rigger" / "config.json", {"schema": 1, "triggers": {
+            "t.r%02d" % i: {"before": "%02d" % i + '"' * 290, "load": ["my-skill"]} for i in range(20)}})
+        self.layout.part(1, stdin=self.layout.hook_input(session_id="g2", source="startup"))
+        data = json.loads((self.layout.config / "rigger" / "state" / "g2.resolved.json").read_bytes())
+
+        def printed(audience):
+            return {"t.r%02d" % i for i in range(20) if any('| %02d"' % i in part for part in data["parts"][audience])}
+        self.assertLess(printed("subagent"), printed("main"), "the case: the two tables differ")
+        self.assertEqual({row_id for row_id in data["gates"] if row_id.startswith("t.")}, printed("main"))
+
     def test_unsafe_session_id_writes_nothing(self):
         self.layout.rules_module()
         for session in ("", "../x", "a/b", "x" * 129):

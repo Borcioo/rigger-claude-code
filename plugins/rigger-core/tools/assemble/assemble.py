@@ -103,6 +103,7 @@ class Assembly:
     slot_rows: List[slots.Row] = field(default_factory=list)
     trusted: FrozenSet[str] = frozenset()
     stale: List[Tuple[str, str, str]] = field(default_factory=list)  # (section id, file, STALE line), D94
+    shown: List[Tuple[TriggerRow, List[str]]] = field(default_factory=list)  # the trigger rows the table printed
 
 
 @dataclass
@@ -514,6 +515,7 @@ def assemble(inputs: Inputs, audience: str, agent_type: Optional[str] = None,
     rows = [row for row in collect_rows(modules, effective) if _requires_met(row.requires, targets, enabled)]
     row_sources, replaced = _table_inputs(resolved, modules, rows, targets, enabled)
     seen = []  # type: List[str]  one table per assembly: every later placeholder renders nothing (D38)
+    shown = []  # type: List[Tuple[TriggerRow, List[str]]]
 
     values = read_options(inputs.config_dir, modules)
     drop = {item.strip() for item in re.split(r"[;\n]", inputs.environ.get(DROP, "")) if item.strip()}
@@ -521,7 +523,7 @@ def assemble(inputs: Inputs, audience: str, agent_type: Optional[str] = None,
 
     def context(module: Module, root: str) -> RenderContext:
         return RenderContext(slots=targets, rows_by_section={}, vars=values, module=module.name, rows=rows,
-                             enabled=enabled, table_seen=seen, row_sources=row_sources, replaced=replaced,
+                             enabled=enabled, table_seen=seen, shown=shown, row_sources=row_sources, replaced=replaced,
                              fits=fits_part(root, encode))
 
     blocks = []  # type: List[Block]
@@ -558,7 +560,7 @@ def assemble(inputs: Inputs, audience: str, agent_type: Optional[str] = None,
     if stale:
         notices.append(_stale_notice(stale))
     return Assembly(blocks, notices, sections, rows, resolved, discovery, slot_rows=slot_rows, trusted=trusted,
-                    stale=stale)
+                    stale=stale, shown=shown)
 
 
 def _stale_notice(stale: List[Tuple[str, str, str]]) -> str:
@@ -624,6 +626,8 @@ def _snapshot_data(inputs: Inputs) -> Tuple[dict, List[bytes]]:
         "sections": main.sections,
         "rows": [{"id": r.id, "before": r.before, "load": list(r.load), "section": r.section,
                   "requires": list(r.requires)} for r in main.rows],
+        # The skills the printed table shows per row (skill_gate.py reads them): `rows` also holds what it dropped.
+        "gates": {row.id: entries for row, entries in main.shown},
         "slots": slots.as_snapshot(main.slot_rows, main.trusted),
         "notices": main.notices,
         "skip": sorted(skip_set(modules)),

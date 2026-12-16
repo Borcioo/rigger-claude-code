@@ -330,7 +330,11 @@ class StubSessionTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         base = {k: v for k, v in os.environ.items() if not k.upper().startswith(DROPPED) or k.upper() in KEPT}
         env = repo.env(base)
-        env.update(CLAUDE_CONFIG_DIR=str(self.tmp / ("cfg-" + name)),
+        config = self.tmp / ("cfg-" + name)
+        (config / "rigger").mkdir(parents=True)  # rigger-core's skill gate would deny the commit under test
+        (config / "rigger" / "config.json").write_text(
+            json.dumps({"schema": 1, "skill_gate": {"enabled": False}}), encoding="utf-8")
+        env.update(CLAUDE_CONFIG_DIR=str(config),
                    CLAUDE_CODE_PLUGIN_CACHE_DIR=str(self.tmp / ("plugin-cache-" + name)),
                    HARNESS_LESSONS_INBOX=str(self.tmp / "lessons-inbox.md"),
                    ANTHROPIC_API_KEY="stub-key",

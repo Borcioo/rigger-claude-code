@@ -114,6 +114,8 @@ class SnapshotTests(unittest.TestCase):
             "new.resolved.json": 13,
             "old.options.rigger-talk.json": 15,
             "old.resolved.json.123.tmp": 15,
+            "old.git.done.skill-gate": 15,
+            "new.git.done.skill-gate": 13,
             "notes.txt": 15,
             "old.json": 15,
         }
@@ -123,9 +125,10 @@ class SnapshotTests(unittest.TestCase):
             os.utime(str(path), (NOW - days * DAY, NOW - days * DAY))
         (self.state / "dir.resolved.json").mkdir()
         os.utime(str(self.state / "dir.resolved.json"), (NOW - 20 * DAY, NOW - 20 * DAY))
-        self.assertEqual(snapshot.cleanup(self.config, NOW), 3)
+        self.assertEqual(snapshot.cleanup(self.config, NOW), 4)
         self.assertEqual(
-            self.files_under(self.state), ["dir.resolved.json", "new.resolved.json", "notes.txt", "old.json"]
+            self.files_under(self.state),
+            ["dir.resolved.json", "new.git.done.skill-gate", "new.resolved.json", "notes.txt", "old.json"]
         )
 
     def test_cleanup_without_state_dir(self):

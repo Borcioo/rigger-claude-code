@@ -69,6 +69,7 @@ every session start, clear and compaction prints `rigger: slot <path> is empty: 
 | SessionStart (startup, clear, compact, resume) | `tools/state/state.py hook`: on startup archives idle sessions' state files and rotates logs, on resume gives the session its files back, and names stale work items (a merged PR, a branch that is gone) |
 | Stop | the turn guard (`tools/side-session-guard/turn_guard.py`, run first by the Stop handler): holds a turn a person did not start while the session's own background shell task or background subagent runs; see "Turn guard" below |
 | PreToolUse (`wrap_up`, `AskUserQuestion`), Stop | the side-session guard, desktop app only: a main session cannot end its turn while a side session it started has delivered a result it has neither archived nor listed under `## Side sessions kept` in its state file; the denial says both ways out. While the state file frontmatter has `plan:` and no allowed `stop:`, it also denies `AskUserQuestion` and a `wrap_up` with an `ask`: an approved plan runs without mid-plan questions |
+| PreToolUse (`Edit`, `Write`, `Agent`, `Bash`, `PowerShell`) | the skill gate (`tools/skill-gate/skill_gate.py`): asks a main session once to load the skill a step calls for; see "Skill gate" below |
 | SubagentStop | `report_shadow` records, without blocking, whether each subagent's report opens with `STATUS: <word>` and, for an agent that fills a slot, whether the reply's shape meets that slot's contract (`tools/report-gate/INSTALL.md`) |
 
 ## Turn guard
@@ -84,6 +85,32 @@ one is allowed with a one-line note. Never held: a `claude -p` run, a session wh
 `coordinator: true`, and a turn a person started: a typed prompt (`turnOrigin: human`), or in an Orca chat (no
 `ORCA_TERMINAL_HANDLE`) an `sdk` prompt that is not a worker's mail. Turns started by a task notification, peer or
 worker mail, and every turn whose start cannot be read (a 2 s bound), are held. Config key `turn_guard.enabled` (levels 2 to 4, default `true`) turns it off.
+
+## Skill gate
+
+A main session's first action of a kind below is denied when the skill of its trigger row is not loaded. The reason names
+the skills; the repeated call passes, loaded or not. Calls of one message are denied together (a first message of several
+dispatches runs one of them), and repeated together they run.
+
+| Action | Trigger row |
+|---|---|
+| `git commit`, `gh pr create`, `gh pr merge` | `rigger-core.git-workflow` |
+| Edit or Write of a test file (`test_*.py`, `*_test.py`, `*_test.go`, `*.test.*` and `*.spec.*` in JS/TS, `*Test.php`) | `rigger-core.testing` |
+| Edit or Write of PHP under `wp-content/`, `plugins/<name>/` or `themes/<name>/` | `rigger-wp.rigger-wp-traps` |
+| the second subagent dispatch (`Explore`, `fork`, `claude-code-guide` and `web-fetch` do not count) | `rigger-core.orchestrating-subagents` |
+
+- **Loaded** means the session's transcript holds a successful `Skill` call, a typed `/<skill>` or a read of its `SKILL.md`,
+  for the row's first skill. The skills are those your rules' table shows, so config `triggers` and `slots` change them;
+  a row the table does not show has no gate.
+- **Denied until the model has the reason.** Claude Code passes on one reason when several hooks deny a call, so the gate
+  asks again while its own reason has not reached the model, at most 12 times per row and session. The markers are
+  `<config dir>/rigger/state/<session id>.<gate>.*.skill-gate`, deleted after 14 days.
+- **Never gated:** subagents, a file outside a git working tree, a forked session before its first compaction, and
+  any session where something the gate needs is missing or unreadable.
+- **Not recognised:** a command behind a wrapper (`timeout 60 git commit`, `nohup`, `exec`, `return`), in backticks, in
+  a double-quoted `$(…)`, after a `$'…'` string or a PowerShell block comment, assigned to several or braced
+  variables, a quoted program path, and `git -C $(…) commit`.
+- **Off:** config key `skill_gate.enabled: false` (levels 2 to 4, default `true`), from the next new or cleared session.
 
 ## Rules assembly
 
