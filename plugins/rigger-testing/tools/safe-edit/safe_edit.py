@@ -19,7 +19,8 @@ red run safe:
 - a backup left by a killed run is restored by the next call (or by --restore), with every other file of its batch,
   when the file still holds what that run wrote; if it changed since, the script refuses and says so;
 - a file that a live run is using is refused: that run holds a lock on `<file>.safe-edit-lock`, which the system drops
-  when the process ends, however it ends.
+  when the process ends, however it ends. A lock file that is a link, or holds anything but a pid, is refused;
+  no file the script writes is written through a link.
 
 Line endings and a UTF-8 BOM are kept: in a CRLF file, a newline in --find/--replace becomes CRLF.
 A value that starts with `-` goes with `=`: `--find=-X` (`--find -X` reads -X as an option).
@@ -72,6 +73,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -87,6 +89,8 @@ except ImportError:  # Windows
 BACKUP_SUFFIX = ".safe-edit-backup"
 LOCK_SUFFIX = ".safe-edit-lock"
 EDITED_SUFFIX = ".safe-edit-edited"
+NO_LOCK = ("%s is no lock file of this script: it is a link, no regular file, or holds something else than a pid. "
+           "It was left alone; look at it and remove it.")
 TEMP_SUFFIX = ".safe-edit-tmp"
 BOM = b"\xef\xbb\xbf"
 BREAK_KEYS = {"id": str, "path": str, "find": str, "replace": str, "count": int, "tests": list}
@@ -127,8 +131,10 @@ def read_bytes(path):
 def write_bytes(path, data):
     """Replace `path` whole or not at all: a kill leaves the old content, never a truncated file."""
     temp = path + TEMP_SUFFIX
+    if os.path.lexists(temp):
+        os.remove(temp)
     try:
-        with open(temp, "wb") as handle:
+        with open(temp, "xb") as handle:  # x: never into a file that is there
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
@@ -169,30 +175,49 @@ class Claims:
     def take(self, file):
         """Lock `file`; False when this call holds it already, under another spelling of its path."""
         path = file + LOCK_SUFFIX
-        while True:
-            if any(_is_open_at(fd, path) for fd, _path in self.held):
+        for _attempt in range(100):
+            if any(_is_open_at(os.fstat(fd), path) for fd, _path in self.held):
                 return False
             try:
-                fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+                fd = _open_lock(path)
+            except (FileNotFoundError, FileExistsError):  # its owner removed it, or another call made it, just now
+                continue
             except OSError as exc:
-                raise Refused("cannot open the lock of %s: %s" % (file, exc))
+                raise Refused("cannot open the lock %s: %s" % (path, exc))
             try:
-                if fcntl:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                else:  # a byte far behind the pid: a locked byte cannot be read
-                    os.lseek(fd, 1 << 20, os.SEEK_SET)
-                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            except OSError as exc:
-                os.lseek(fd, 0, os.SEEK_SET)
-                pid = os.read(fd, 20).decode("ascii", "replace") or "not written yet"
-                os.close(fd)
-                if exc.errno in (errno.EACCES, errno.EAGAIN):
-                    raise Refused("a red run that is still going (pid %s) uses %s. Wait until it ends." % (pid, file))
-                raise Refused("cannot lock %s: %s" % (file, exc))
-            if not fcntl or _is_open_at(fd, path):
-                break
-            os.close(fd)  # POSIX: its owner ended and removed the file between the open and the lock
-        self.held.append((fd, path))
+                if self._lock(fd, file, path):
+                    self.held.append((fd, path))
+                    return True
+            finally:
+                if (fd, path) not in self.held:
+                    os.close(fd)
+        raise Refused("cannot lock %s: the file there keeps changing" % path)
+
+    @staticmethod
+    def _lock(fd, file, path):
+        """Lock the open file and write the pid into it; False when it is no longer the one at `path`."""
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+            raise Refused(NO_LOCK % path)
+        try:
+            if fcntl:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            else:  # a byte far behind the pid: a locked byte cannot be read
+                os.lseek(fd, 1 << 20, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                raise Refused("cannot lock %s: %s" % (path, exc))
+            os.lseek(fd, 0, os.SEEK_SET)
+            pid = os.read(fd, 21)
+            raise Refused("a red run that is still going (pid %s) uses %s. Wait until it ends."
+                          % (pid.decode("ascii") if pid.isdigit() else "not written yet", file))
+        if not _is_open_at(os.fstat(fd), path):
+            return False
+        os.lseek(fd, 0, os.SEEK_SET)
+        content = os.read(fd, 21)
+        if content and not (content.isdigit() and len(content) <= 20):  # a lock of this script holds a pid or nothing
+            raise Refused(NO_LOCK % path)
         os.ftruncate(fd, 0)
         os.lseek(fd, 0, os.SEEK_SET)
         os.write(fd, str(os.getpid()).encode("ascii"))
@@ -201,18 +226,34 @@ class Claims:
     def __exit__(self, *_exc):
         while self.held:
             fd, path = self.held.pop()
+            info = os.fstat(fd)
             with contextlib.suppress(OSError):  # POSIX: remove while the lock holds, later it may be another run's
-                if fcntl and _is_open_at(fd, path):
+                if fcntl and _is_open_at(info, path):
                     os.remove(path)
             os.close(fd)
             with contextlib.suppress(OSError):  # Windows: only a closed file goes; one that another call opened stays
-                if not fcntl:
+                if not fcntl and _is_open_at(info, path):
                     os.remove(path)
 
 
-def _is_open_at(fd, path):
+def _open_lock(path):
+    """Open the lock file, or make it: never through a link, and never waiting for the other end of a pipe."""
+    flags = os.O_RDWR
+    for name in ("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY"):
+        flags |= getattr(os, name, 0)
     try:
-        return os.path.samestat(os.fstat(fd), os.stat(path))
+        there = os.lstat(path)
+    except FileNotFoundError:
+        return os.open(path, flags | os.O_CREAT | os.O_EXCL, 0o600)
+    if not stat.S_ISREG(there.st_mode):
+        raise Refused(NO_LOCK % path)
+    return os.open(path, flags)
+
+
+def _is_open_at(info, path):
+    """Whether the open file with this fstat is the one at `path` itself, not behind a link there."""
+    try:
+        return os.path.samestat(info, os.lstat(path))
     except OSError:
         return False
 

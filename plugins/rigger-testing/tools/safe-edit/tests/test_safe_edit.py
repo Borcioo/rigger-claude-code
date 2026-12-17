@@ -421,6 +421,96 @@ class SafeEditTests(SafeEditCase):
         self.assertEqual([temp for temp in temps if os.path.exists(temp)], [])
         self.assertEqual(self.text(path), "guard = on\n")
 
+    def edited_run(self, path):
+        """The arguments of a run that writes under every name the tool has: the command edits the file too."""
+        return self.red_args(path, code="import sys; open(sys.argv[1], 'ab').write(b'mine'); print('# tests 1'); "
+                                        "sys.exit(1)")
+
+    def plant(self, kind, foreign, name):
+        try:
+            {"symlink": os.symlink, "hard link": os.link}[kind](foreign, name)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest("this account cannot make a %s: %s" % (kind, exc))
+
+    def test_a_link_planted_at_a_name_the_tool_writes_never_leads_to_the_file_behind_it(self):
+        backup, temp, edited = ".safe-edit-backup", ".safe-edit-tmp", ".safe-edit-edited"
+        for suffix, expected in ((".safe-edit-lock", 2), (backup, 2), (temp, 1), (backup + temp, 1), (edited, 1),
+                                 (edited + temp, 1)):
+            for kind in ("symlink", "hard link", "dangling"):
+                with self.subTest(suffix=suffix, kind=kind):
+                    path = self.fixture("linked.txt", "guard = on\n")
+                    foreign = os.path.join(self.work, "foreign")
+                    if kind != "dangling":
+                        self.write(foreign, b"4711")  # what a lock may hold, so only the link can be the reason
+                    self.plant("symlink" if kind == "dangling" else kind, foreign, path + suffix)
+                    code, lines = self.safe_edit(*self.edited_run(path))
+                    if kind == "dangling":
+                        self.assertFalse(os.path.exists(foreign))
+                        expected = 1 if suffix == backup else expected  # it names no content: replaced, not followed
+                    else:
+                        self.assertEqual(self.read(foreign), b"4711")
+                        os.remove(foreign)
+                    self.assertEqual((code, self.text(path)), (expected, "guard = on\n"), lines)
+                    if suffix == ".safe-edit-lock":
+                        self.assertIn("%s%s is no lock file of this script" % (path, suffix), lines[-1])
+                    for name in self.left():
+                        os.remove(os.path.join(self.work, name))
+
+    def test_a_file_that_is_no_lock_is_left_alone_and_a_leftover_lock_is_taken_over(self):
+        path = self.fixture("named.txt", "guard = on\n")
+        lock = path + ".safe-edit-lock"
+        for content in (b"notes\n", b"12 notes", b"\x1a12", b"1" * 21):
+            with self.subTest(content):
+                self.write(lock, content)
+                code, lines = self.safe_edit(*self.red_args(path))
+                self.assertEqual((code, self.read(lock)), (2, content), lines)
+                self.assertIn(lock + " is no lock file of this script", lines[-1])
+        os.remove(lock)
+        others = [("folder", lambda: os.mkdir(lock), os.rmdir)]
+        if hasattr(os, "mkfifo"):
+            others.append(("pipe", lambda: os.mkfifo(lock), os.remove))
+        for kind, make, remove in others:
+            with self.subTest(kind):
+                make()
+                code, lines = self.safe_edit(*self.red_args(path))
+                self.assertEqual(code, 2, lines)
+                self.assertIn(lock, lines[-1])
+                remove(lock)
+        for leftover in (b"", b"1234567890"):
+            with self.subTest(leftover):
+                self.write(lock, leftover)
+                code, lines = self.safe_edit(*self.red_args(path))
+                self.assertEqual((code, self.left()), (0, []), lines)
+
+    def test_a_link_swapped_in_after_the_look_at_the_lock_is_not_followed(self):
+        path = self.fixture("swapped.txt", "guard = on\n")
+        lock, foreign, decoy = path + ".safe-edit-lock", self.fixture("foreign", "4711"), self.fixture("decoy", "")
+        # The first look at the lock sees a plain file; the open after it meets what is really there.
+        patch = ("real, looks = os.lstat, []\ndef lstat(name, **k):\n"
+                 "    if str(name).endswith('-lock') and not looks:\n        looks.append(1)\n"
+                 "        return real(%r)\n    return real(name, **k)\nos.lstat = lstat" % decoy)
+        kinds = [(kind, lambda kind=kind: self.plant(kind, foreign, lock)) for kind in ("symlink", "hard link")]
+        if hasattr(os, "mkfifo"):
+            kinds.append(("pipe", lambda: os.mkfifo(lock)))
+        for kind, make in kinds:
+            with self.subTest(kind):
+                make()
+                code, lines = self.driven(patch, *self.red_args(path))
+                self.assertEqual((code, self.text(foreign), self.text(path)), (2, "4711", "guard = on\n"), lines)
+                self.assertIn(lock, lines[-1])
+                os.remove(lock)
+        code, lines = self.driven(patch, *self.red_args(path))  # its owner removed it after the look
+        self.assertEqual((code, self.left()), (0, []), lines)
+
+    def test_a_link_planted_again_after_a_temp_file_was_removed_is_not_followed(self):
+        path = self.fixture("again.txt", "guard = on\n")
+        temp, foreign = path + ".safe-edit-tmp", self.fixture("foreign", "4711")
+        self.plant("symlink", foreign, temp)
+        patch = ("real, temp, foreign = os.remove, %r, %r\ndef remove(name):\n    real(name)\n    if name == temp:\n"
+                 "        os.symlink(foreign, name)\nos.remove = remove" % (temp, foreign))
+        code, lines = self.driven(patch, *self.red_args(path))
+        self.assertEqual((code, self.text(foreign), self.text(path)), (1, "4711", "guard = on\n"), lines)
+
     def test_windows_without_pwsh_runs_the_command_through_sh(self):
         asked = []
 
@@ -513,7 +603,7 @@ def command(command, cwd, shell):
     return 0, ["ok"]
 S.platform_shell = lambda: ["sh", "-c"]
 S._run_command = command
-S.open = last(open, lambda path, mode: "w" in mode)
+S.open = last(open, lambda path, mode: "x" in mode)
 os.open, os.replace, os.remove = last(os.open), last(os.replace), last(os.remove)
 """
 FAILED = "it guardsFailed asserting that 2 is identical to 1. at tests/GuardTest.php:2"
@@ -769,9 +859,11 @@ class BatchTests(SafeEditCase):
         self.assert_restored()
 
     def test_two_contents_of_a_file_never_share_the_second_that_bytecode_caches_compare(self):
+        later = int(time.time()) + 100  # whatever the runs take, a time from the clock would come before it
+        os.utime(self.one, (later, later))
         _lines, seen = self.recorded([self.change("a"), self.change("b"), self.change("c")])
-        times = [int(os.stat(path).st_mtime) for path in seen + [self.one]]
-        self.assertEqual((len(times), times), (4, sorted(set(times))))
+        times = [later] + [int(os.stat(path).st_mtime) for path in seen + [self.one]]
+        self.assertEqual((len(times), times), (5, sorted(set(times))))
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "pytest is not installed")
     def test_real_pytest_runs_are_judged(self):
@@ -870,8 +962,31 @@ class BatchTests(SafeEditCase):
         self.assertEqual(code, 0, lines)
         self.assertGreater(step, 6)
 
+    def test_a_file_that_took_the_place_of_the_lock_is_not_removed(self):
+        import safe_edit
+        lock, real = self.one + ".safe-edit-lock", os.close
+
+        def close(fd):  # POSIX swaps before it, Windows can only after it: an open file stays in its place there
+            real(fd)
+            if os.name == "nt":
+                os.remove(lock)
+                self.write(lock, b"another file")
+
+        with safe_edit.Claims() as claims:
+            claims.take(self.one)
+            if os.name != "nt":
+                os.remove(lock)
+                self.write(lock, b"another file")
+            os.close = close
+            try:
+                claims.__exit__()
+            finally:
+                os.close = real
+        self.assertEqual(self.left(), ["one.txt.safe-edit-lock"])
+        self.assertEqual(self.read(lock), b"another file")
+
     @unittest.skipUnless(os.name == "posix", "Windows does not remove a file that is open")
-    def test_a_lock_file_removed_by_another_process_is_neither_trusted_nor_removed(self):
+    def test_a_lock_file_removed_before_it_was_locked_is_made_again(self):
         import fcntl
 
         import safe_edit
@@ -888,12 +1003,8 @@ class BatchTests(SafeEditCase):
             with safe_edit.Claims() as claims:
                 claims.take(self.one)
                 self.assertTrue(os.path.exists(lock))
-                os.remove(lock)
-                self.write(lock, b"another run")
         finally:
             fcntl.flock = real
-        self.assertEqual(self.left(), ["one.txt.safe-edit-lock"])
-        self.assertEqual(self.read(lock), b"another run")
 
     def test_a_file_of_a_live_run_is_refused_and_named_with_the_pid(self):
         waits, go = os.path.join(self.work, "waits"), os.path.join(self.work, "go")
