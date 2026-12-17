@@ -99,9 +99,8 @@ The Tests rule holds what must hold; this skill is how to meet it with fewer, st
 - `python "<rigger-testing plugin folder>/tools/safe-edit/safe_edit.py"` with `--path`, `--find`,
   `--replace`, `--count`, `--run` and `--expect-ran` mutates in place, runs and restores (usage in its
   header); never restore a mutation with `git checkout`.
-  Do red runs and test fixes in bulk: all breaks in one `--batch` run, and for fixes collect every failure, edit all the
-  files, run once again; one at a time only for breaks that hide each other. Measure the test start before the
-  first red run and fix a slow one first.
+  Do red runs in bulk through `--batch`, rerun alone each break it does not decide, and read the failure text of each
+  red line. Fix the failures of one test run in one round of edits, then run once.
 - A scratch copy of a worktree deletes its `.git` first: the copied pointer makes git act on the
   real worktree.
 - Python: a mutant that keeps the file's size and mtime second can load a stale `.pyc`; run each

@@ -12,11 +12,14 @@ A red run never swaps working files by hand: a tool timeout kills the shell befo
 red run safe:
 
 - the edit is a literal replace that must match exactly --count times (proof the mutation applied);
-- the original bytes, the hash of the mutated file and the shell that runs the command go into
+- the original bytes, the hash of every content the run will write and the shell that runs the command go into
   `<file>.safe-edit-backup` first;
-- the command runs, then the file is restored from that backup and its hash is checked;
-- a backup left by a killed run is restored by the next call (or by --restore) when the file is still
-  exactly as that run left it; if it changed since, the script refuses and says so.
+- the command runs, then the file is restored and its hash is checked. A file that someone edited during the run is
+  restored too; the edit is kept beside it as `<file>.safe-edit-edited`, exit 1;
+- a backup left by a killed run is restored by the next call (or by --restore), with every other file of its batch,
+  when the file still holds what that run wrote; if it changed since, the script refuses and says so;
+- a file that a live run is using is refused: that run holds a lock on `<file>.safe-edit-lock`, which the system drops
+  when the process ends, however it ends.
 
 Line endings and a UTF-8 BOM are kept: in a CRLF file, a newline in --find/--replace becomes CRLF.
 A value that starts with `-` goes with `=`: `--find=-X` (`--find -X` reads -X as an option).
@@ -32,34 +35,39 @@ itself failed, 2 = refused (usage, no or too many matches, a stale backup that c
 mutation was not caught). Without --run the edit is applied and kept (exit 0) or refused (exit 2); there is
 no backup, so --restore cannot undo it: revert with the inverse --find/--replace.
 
---batch applies every break of a JSON file at once, runs the command ONCE, restores every file and judges each
-break by the tests it names:
+--batch takes many breaks from a JSON file, spreads them over a few runs of the command (2 runs for 2 breaks, 5 for
+10, 9 for 100), restores every file and judges each break by the tests it names:
 
   [{"id": "no-owner-check", "path": "src/Gate.php", "find": "if ($owner)", "replace": "if (true)", "count": 1,
     "tests": ["Tests.Feature.GateTest::it refuses a stranger"]}, ...]
 
 - `path` is relative to the current folder; `count` may be left out (1). Every find is matched against the
   original text. One break that does not apply, or two that overlap, and nothing runs.
-- The tool puts the path of a fresh JUnit XML file in place of {junit}, quoted for the shell (add no quotes):
-  `pest --log-junit {junit}`, `pytest --junitxml={junit}`.
+- The tool puts the path of a fresh JUnit XML file, one per run, in place of {junit}, quoted for the shell (add no
+  quotes): `pest --log-junit {junit}`, `pytest --junitxml={junit}`.
 - A test is its `name` in that XML, or `classname::name` when the name occurs twice (Pest, PHPUnit and pytest all
   write both; PHPUnit's name may differ from the method's). Run the command once without breaks first: it shows the
-  names, and that the tests pass.
-- --control names a test no break touches. It must pass, else no break is reported at all: a syntax error that
-  fails everything proves nothing.
-- A break is red when all its tests failed, not caught when one passed, and not decided when one is missing, skipped,
-  stopped with an error, failed on code that does not load, or is also named by another break. Run only the not
-  decided ones again, apart from each other.
-- One run cannot tell which break failed a test: name in `tests` every test you expect the break to fail, read the
-  failure text of each red line, and rerun alone a not caught break that another one may have hidden.
+  names.
+- --control names a test no break touches. It must pass in every run, else no break is reported at all: a syntax
+  error that fails everything proves nothing. One run without evidence stops the batch.
+- Each break is in about half of the runs, no two breaks in the same ones. A break is red when each of its tests
+  failed on an assertion in every run with the break and passed in every run without it. It is not caught when one of
+  them passed in every run with the break. Anything else is not decided, and the line says why: run those breaks
+  again, each alone.
+- Several other breaks that together cover all runs of one break can still imitate it: read the failure text of each
+  red line; a break run alone is the full proof.
 
 Exit codes with --batch: 0 = every break red, 1 and 2 as above, 3 = no evidence (--expect-ran, the report, the
 control test), 4 = at least one not caught, 5 = none of those, but some not decided.
 """
 import argparse
 import base64
+import contextlib
+import errno
 import hashlib
+import itertools
 import json
+import math
 import os
 import re
 import shlex
@@ -70,12 +78,23 @@ import tempfile
 import time
 import xml.etree.ElementTree as ElementTree
 
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
+
 BACKUP_SUFFIX = ".safe-edit-backup"
+LOCK_SUFFIX = ".safe-edit-lock"
+EDITED_SUFFIX = ".safe-edit-edited"
 TEMP_SUFFIX = ".safe-edit-tmp"
 BOM = b"\xef\xbb\xbf"
 BREAK_KEYS = {"id": str, "path": str, "find": str, "replace": str, "count": int, "tests": list}
-LOAD_ERROR = re.compile(r"\b(?:SyntaxError|IndentationError|TabError|ImportError|ModuleNotFoundError|ParseError)\b"
-                        r"|syntax error, unexpected")
+# Each is matched at the start of a line: a test may quote the same words in its source or its message.
+OWN_ASSERTION = re.compile(r"(?:(?:[\w.]*\.)?AssertionError|Failed)\s*(?::|$)")
+LOAD_ERROR = re.compile(r"(?:[\w.\\]*[.\\])?(?:SyntaxError|IndentationError|TabError|ImportError|ModuleNotFoundError"
+                        r"|ParseError)\s*(?::|$)|(?:PHP )?(?:Parse error:\s*)?syntax error, unexpected")
+EXCEPTION = re.compile(r"([\w.\\]+)\s*(?::\s|$)")
 
 
 class Refused(Exception):
@@ -115,6 +134,11 @@ def write_bytes(path, data):
             os.fsync(handle.fileno())
         if os.path.exists(path):
             shutil.copymode(path, temp)
+            # Python knows a source by its size and the second it changed: two contents in one second would let a run
+            # load the bytecode of the run before it.
+            newer = int(os.stat(path).st_mtime) + 1
+            if os.stat(temp).st_mtime < newer:
+                os.utime(temp, (newer, newer))
         os.replace(temp, path)
     except Exception:
         if os.path.exists(temp):
@@ -132,13 +156,154 @@ def platform_shell(which=shutil.which, windows=None):
     return ["sh", "-c"]
 
 
-def restore_from_backup(file, backup):
-    state = json.loads(read_bytes(backup).decode("utf-8"))
-    write_bytes(file, base64.b64decode(state["original"]))
+class Claims:
+    """The files this call may change, one OS lock each. The system drops a lock when its process dies, so a lock that
+    is taken means a live run, and a leftover lock file means nothing."""
+
+    def __init__(self):
+        self.held = []
+
+    def __enter__(self):
+        return self
+
+    def take(self, file):
+        """Lock `file`; False when this call holds it already, under another spelling of its path."""
+        path = file + LOCK_SUFFIX
+        while True:
+            if any(_is_open_at(fd, path) for fd, _path in self.held):
+                return False
+            try:
+                fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+            except OSError as exc:
+                raise Refused("cannot open the lock of %s: %s" % (file, exc))
+            try:
+                if fcntl:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                else:  # a byte far behind the pid: a locked byte cannot be read
+                    os.lseek(fd, 1 << 20, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                os.lseek(fd, 0, os.SEEK_SET)
+                pid = os.read(fd, 20).decode("ascii", "replace") or "not written yet"
+                os.close(fd)
+                if exc.errno in (errno.EACCES, errno.EAGAIN):
+                    raise Refused("a red run that is still going (pid %s) uses %s. Wait until it ends." % (pid, file))
+                raise Refused("cannot lock %s: %s" % (file, exc))
+            if not fcntl or _is_open_at(fd, path):
+                break
+            os.close(fd)  # POSIX: its owner ended and removed the file between the open and the lock
+        self.held.append((fd, path))
+        os.ftruncate(fd, 0)
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.write(fd, str(os.getpid()).encode("ascii"))
+        return True
+
+    def __exit__(self, *_exc):
+        while self.held:
+            fd, path = self.held.pop()
+            with contextlib.suppress(OSError):  # POSIX: remove while the lock holds, later it may be another run's
+                if fcntl and _is_open_at(fd, path):
+                    os.remove(path)
+            os.close(fd)
+            with contextlib.suppress(OSError):  # Windows: only a closed file goes; one that another call opened stays
+                if not fcntl:
+                    os.remove(path)
+
+
+def _is_open_at(fd, path):
+    try:
+        return os.path.samestat(os.fstat(fd), os.stat(path))
+    except OSError:
+        return False
+
+
+def _save(file, original, contents, shell, batch):
+    """Write the backup of `file` before the first of `contents` goes in, with the hash of each of them."""
+    backup = file + BACKUP_SUFFIX
+    if os.path.exists(backup):  # _claim left none, so a run that takes no lock wrote it
+        raise Refused("%s appeared meanwhile; another run uses that file." % backup)
+    write_bytes(backup, json.dumps({
+        "file": file,
+        "original": base64.b64encode(original).decode("ascii"),
+        "originalSha256": sha256(original),
+        "states": sorted({sha256(content) for content in contents}),
+        "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "pid": os.getpid(),
+        "shell": shell,
+        "batch": batch,
+    }, indent=2).encode("utf-8"))
+
+
+def _read_backup(backup):
+    try:
+        state = json.loads(read_bytes(backup).decode("utf-8"))
+        if "states" not in state:  # written by an older version
+            state["states"] = [state["mutatedSha256"]]
+        state.setdefault("batch", [])
+        base64.b64decode(state["original"])
+        if not (isinstance(state["originalSha256"], str) and isinstance(state["states"], list)
+                and isinstance(state["batch"], list) and all(isinstance(item, str) for item in state["batch"])):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Refused("%s is no backup this script can read. Put the right content back by hand, then delete it."
+                      % backup)
+    return state
+
+
+def _put_back(file, state, backup):
+    original = base64.b64decode(state["original"])
+    if not os.path.exists(file) or read_bytes(file) != original:
+        write_bytes(file, original)
     if sha256(read_bytes(file)) != state["originalSha256"]:
         raise RuntimeError("restored %s but its hash does not match the backup; the backup is kept at %s"
                            % (file, backup))
-    os.remove(backup)
+
+
+def _each(items, action, problems=()):
+    """Run `action` on every item even when one fails, then report all the failures together."""
+    problems, refused = list(problems), True
+    for item in items:
+        try:
+            action(item)
+        except Exception as exc:
+            problems.append(str(exc))
+            refused = refused and isinstance(exc, Refused)
+    if problems:
+        raise (Refused if refused else RuntimeError)(" | ".join(problems))
+
+
+def _keep_edit(file, content):
+    kept, number = file + EDITED_SUFFIX, 1
+    while os.path.lexists(kept):
+        number += 1
+        kept = "%s%s-%d" % (file, EDITED_SUFFIX, number)
+    write_bytes(kept, content)
+    say("safe-edit: %s was edited during the run; that content is kept at %s." % (file, kept))
+
+
+def _restore_run(saved, message):
+    """Put back every (file, original, contents) this run saved. The backups go only when all the files are back."""
+    edited = []
+
+    def restore(entry):
+        file, original, contents = entry
+        current = read_bytes(file) if os.path.isfile(file) else original
+        if current != original and current not in contents:
+            _keep_edit(file, current)
+            edited.append(file)
+        try:
+            state = _read_backup(file + BACKUP_SUFFIX)
+        except (OSError, Refused):  # the command deleted or damaged it
+            state = {"original": base64.b64encode(original), "originalSha256": sha256(original)}
+        _put_back(file, state, file + BACKUP_SUFFIX)
+
+    _each(saved, restore)
+    for file, _original, _contents in saved:
+        if os.path.exists(file + BACKUP_SUFFIX):
+            os.remove(file + BACKUP_SUFFIX)
+    say(message)
+    if edited:
+        raise RuntimeError("edited during the run, so its result proves nothing: %s" % ", ".join(edited))
 
 
 def _parse(argv):
@@ -164,19 +329,61 @@ def _parse(argv):
     return args
 
 
-def _settle_stale_backup(file, backup):
-    """A backup left by a killed run: restore it only while the file is exactly as that run left it."""
-    state = json.loads(read_bytes(backup).decode("utf-8"))
-    current = sha256(read_bytes(file))
-    if current == state["originalSha256"]:
+def _claim(paths, claims):
+    """Lock these files and every file of a batch that a killed run left them in, and put right what it left.
+
+    Returns the absolute paths looked at. Nothing is written before every lock is held; the backups of a killed run go
+    only when all its files are back."""
+    files = list(dict.fromkeys(os.path.abspath(path) for path in paths))
+    asked, checked, stale, problems = len(files), [], [], []
+    for number, file in enumerate(files):  # grows while it runs: a backup names the other files of its batch
+        backup = file + BACKUP_SUFFIX
+        if not os.path.isfile(file) and not os.path.exists(backup):
+            if number < asked:
+                problems.append("no such file: %s" % file)
+            continue
+        if os.path.isfile(file) and (os.path.islink(file) or os.stat(file).st_nlink > 1):
+            problems.append("%s is a symlink or has other hard links; replacing it would cut the link. Edit it with "
+                            "the Edit tool, or name the real file." % file)
+            continue
+        if not claims.take(file):
+            continue
+        checked.append(file)
+        if os.path.exists(backup):
+            try:
+                state = _read_backup(backup)
+            except Refused as exc:
+                problems.append(str(exc))
+                continue
+            stale.append((file, backup, state))
+            files.extend(sibling for sibling in state["batch"] if sibling not in files)
+
+    for file in checked:
+        for temp in (file + TEMP_SUFFIX, file + BACKUP_SUFFIX + TEMP_SUFFIX):
+            if os.path.lexists(temp):   # a write that was killed: its target is still whole
+                os.remove(temp)
+                say("safe-edit: removed %s, left by a killed write." % temp)
+
+    unchanged = []
+
+    def settle(entry):
+        file, backup, state = entry
+        current = sha256(read_bytes(file)) if os.path.isfile(file) else None
+        if current == state["originalSha256"]:
+            unchanged.append(file)
+        elif current in state["states"]:
+            _put_back(file, state, backup)
+            say("safe-edit: restored %s from a backup left by an earlier, interrupted run." % file)
+        else:
+            raise Refused("%s exists, but %s changed after that run. Compare the two, put the "
+                          "right content back by hand, then delete the backup." % (backup, file))
+
+    _each(stale, settle, problems)
+    for file, backup, _state in stale:
         os.remove(backup)
-        say("safe-edit: removed a stale backup; %s already holds its original content." % file)
-    elif current == state["mutatedSha256"]:
-        restore_from_backup(file, backup)
-        say("safe-edit: restored %s from a backup left by an earlier, interrupted run." % file)
-    else:
-        raise Refused("%s exists, but %s changed after that run. Compare the two, put the "
-                      "right content back by hand, then delete the backup." % (backup, file))
+        if file in unchanged:
+            say("safe-edit: removed a stale backup; %s already holds its original content." % file)
+    return checked
 
 
 def _match_line_endings(text, find, replace):
@@ -191,34 +398,17 @@ def _match_line_endings(text, find, replace):
     return find, replace
 
 
-def _run_command(args, shell, captured):
-    cwd = args.working_directory or None
-    proc = subprocess.Popen(shell + [args.run], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+def _run_command(command, cwd, shell):
+    """(exit code, output lines) of the command."""
+    proc = subprocess.Popen(shell + [command], cwd=cwd or None, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT)
+    captured = []
     for raw in proc.stdout:
         line = raw.decode("utf-8", "replace").rstrip("\r\n")
         captured.append(line)
         say(line)
     proc.stdout.close()
-    return proc.wait()
-
-
-def _ready(path):
-    """The absolute path of a file that may be replaced, with whatever a killed run left behind put right."""
-    if not os.path.isfile(path):
-        raise Refused("no such file: %s" % path)
-    file = os.path.abspath(path)
-    if os.path.islink(file) or os.stat(file).st_nlink > 1:
-        raise Refused("%s is a symlink or has other hard links; replacing it would cut the link. Edit it with the "
-                      "Edit tool, or name the real file." % file)
-    backup = file + BACKUP_SUFFIX
-    for temp in (file + TEMP_SUFFIX, backup + TEMP_SUFFIX):
-        if os.path.lexists(temp):   # a write that was killed: its target is still whole
-            os.remove(temp)
-            say("safe-edit: removed %s, left by a killed write." % temp)
-    if os.path.exists(backup):
-        _settle_stale_backup(file, backup)
-    return file
+    return proc.wait(), captured
 
 
 def _check_run(args):
@@ -241,18 +431,6 @@ def _decode(file):
         return original, bom, original[len(bom):].decode("utf-8")
     except UnicodeDecodeError:
         raise Refused("%s is not valid UTF-8; edit it with the Edit tool instead." % file)
-
-
-def _backup_state(file, original, mutated, shell):
-    return {
-        "file": file,
-        "original": base64.b64encode(original).decode("ascii"),
-        "originalSha256": sha256(original),
-        "mutatedSha256": sha256(mutated),
-        "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "pid": os.getpid(),
-        "shell": shell,
-    }
 
 
 def _parse_batch(argv):
@@ -301,36 +479,20 @@ def _read_breaks(path):
     return breaks
 
 
-def _each(files, action):
-    """Run `action` on every file even when one fails, then report all the failures together."""
-    problems, refused = [], True
-    for file in files:
-        try:
-            action(file)
-        except Exception as exc:
-            problems.append(str(exc))
-            refused = refused and isinstance(exc, Refused)
-    if problems:
-        raise (Refused if refused else RuntimeError)(" | ".join(problems))
+def _subsets(breaks):
+    """(number of runs, the set of runs that hold each break). All the sets have one size, so none contains another: a
+    test that fails for one break cannot fail in exactly the runs of another."""
+    runs = 2
+    while math.comb(runs, runs // 2) < breaks:
+        runs += 1
+    sets = list(itertools.combinations(range(runs), runs // 2))
+    return runs, [frozenset(sets[number * len(sets) // breaks]) for number in range(breaks)]
 
 
-def _settle_batch(paths):
-    """Put right what a killed run left, in the files of these breaks and in every file of that run's batch."""
-    files = list(dict.fromkeys(os.path.abspath(path) for path in paths))
-
-    def settle(file):
-        if os.path.exists(file + BACKUP_SUFFIX):
-            siblings = json.loads(read_bytes(file + BACKUP_SUFFIX).decode("utf-8")).get("batch", [])
-            files.extend(sibling for sibling in siblings if sibling not in files)  # the loop below reaches these too
-        _ready(file)
-
-    _each(files, settle)
-
-
-def _apply_breaks(breaks):
-    """[(file, original bytes, mutated bytes)], or Refused naming every break that does not apply."""
+def _plan(breaks, runs, subsets):
+    """[(file, original bytes, [its bytes in each run])], or Refused naming every break that does not apply."""
     targets, problems = {}, []
-    for item in breaks:
+    for number, item in enumerate(breaks):
         info = os.stat(item["path"])  # one file under two spellings is one target
         key = (info.st_dev, info.st_ino)
         if key not in targets:
@@ -345,19 +507,42 @@ def _apply_breaks(breaks):
         if len(starts) != item["count"]:
             problems.append("%s: expected %d match(es) of find in %s, found %d"
                             % (item["id"], item["count"], file, len(starts)))
-        spans.extend((start, start + len(find), replace, item["id"]) for start in starts)
+        spans.extend((start, start + len(find), number, replace) for start in starts)
     changes = []
     for file, original, bom, text, spans in targets.values():
-        pieces, end, before = [], 0, None
-        for start, stop, replace, name in sorted(spans):
+        spans.sort()
+        for (_start, end, before, _replace), (start, _end, number, _other) in zip(spans, spans[1:]):
             if start < end:
-                problems.append("%s overlaps %s in %s; put them in separate batches." % (name, before, file))
-            pieces += [text[end:start], replace]
-            end, before = stop, name
-        changes.append((file, original, bom + "".join(pieces + [text[end:]]).encode("utf-8")))
+                problems.append("%s overlaps %s in %s; put them in separate batches."
+                                % (breaks[number]["id"], breaks[before]["id"], file))
+        contents = []
+        for run in range(runs):
+            pieces, end = [], 0
+            for start, stop, number, replace in spans:
+                if run in subsets[number]:
+                    pieces += [text[end:start], replace]
+                    end = stop
+            contents.append(bom + "".join(pieces + [text[end:]]).encode("utf-8"))
+        changes.append((file, original, contents))
     if problems:
         raise Refused("nothing changed, nothing ran: " + " | ".join(problems))
     return changes
+
+
+def _failure_state(element, name):
+    """Whether a <failure> is the test's own assertion ("failure"), an exception ("raised") or a load error ("load")."""
+    message, body = (element.get("message") or "").strip(), element.text or ""
+    if body.startswith(name):  # Pest and PHPUnit glue the name to the text
+        body = body[len(name):]
+    first = (message or body.strip() or " ").splitlines()[0]
+    if OWN_ASSERTION.match(first):
+        return "failure"
+    if any(LOAD_ERROR.match(line) for line in [first] + body.splitlines()):
+        return "load"
+    raised = EXCEPTION.match(first)
+    if raised and (message or raised.group(1).endswith(("Error", "Exception"))):
+        return "raised"
+    return "failure"
 
 
 def _read_report(path):
@@ -372,13 +557,12 @@ def _read_report(path):
     for case in root.iter("testcase"):
         name, state, detail = case.get("name", ""), "passed", ""
         for tag in ("error", "failure", "skipped"):
-            found = case.find(tag)
-            if found is not None:
-                body = found.text or ""
-                detail = " ".join((found.get("message") or body).split())[:200]
-                state = tag
-                if tag == "failure" and LOAD_ERROR.search(detail + "\n" + body):
-                    state = "load"
+            found = case.findall(tag)
+            if found:
+                states = [_failure_state(one, name) if tag == "failure" else tag for one in found]
+                state = next((one for one in states if one != "failure"), "failure")
+                element = found[states.index(state)]
+                detail = " ".join((element.get("message") or element.text or "").split())[:200]
                 break
         cases.append(("%s::%s" % (case.get("classname", ""), name), name, state, detail))
     return cases
@@ -391,99 +575,131 @@ def _find_case(cases, test):
         return found[0], None
     if not found:
         return None, "no test named '%s' in the report" % test
-    return None, "'%s' names %d tests in the report; write classname::name" % (test, len(found))
+    hint = "nothing tells them apart" if test in [case[0] for case in found] else "write classname::name"
+    return None, "'%s' names %d tests in the report; %s" % (test, len(found), hint)
 
 
-def _judge(item, cases, owners):
+def _judge_test(test, holding, runs, others):
+    """("passed", "failure" or "unknown", the reason) of one test of a break that is in the runs `holding`."""
+    found = [_find_case(cases, test) for cases in runs]
+    own = [found[run][0] for run in sorted(holding)]
+    if all(case and case[2] == "passed" for case in own):
+        return "passed", "%s passed" % own[0][0]
+    missing = [why for case, why in found if case is None]
+    if missing:
+        return "unknown", missing[0]
+    full = own[0][0]
+    for _full, _name, state, detail in own:
+        if state not in ("passed", "failure"):
+            return "unknown", full + {
+                "skipped": " was skipped",
+                "error": " stopped with an error, not on an assertion: " + detail,
+                "raised": " stopped on an exception, not on its own assertion: " + detail,
+                "load": " failed on code that does not load: " + detail}[state]
+    failed = [case for case in own if case[2] == "failure"]
+    without = [case[2] for run, (case, _why) in enumerate(found) if run not in holding and case[2] != "passed"]
+    if len(failed) == len(own) and not without:
+        return "failure", "%s: %s" % (full, failed[0][3])
+    if others:
+        return "unknown", "%s is also expected to fail for %s" % (full, ", ".join(others))
+    if without:
+        return "unknown", full + (" failed or was skipped also without this break: another break does that, or it was "
+                                  "so before")
+    return "unknown", ("%s failed in only %d of the %d runs with this break: it takes another break too, or the test "
+                       "is flaky" % (full, len(failed), len(own)))
+
+
+def _judge(item, holding, runs, owners):
     """(verdict, reasons) of one break; `owners` maps a test to the ids of the breaks that name it."""
-    red, passed, unknown = [], [], []
+    reasons = {"passed": [], "unknown": [], "failure": []}
     for test in item["tests"]:
-        case, why = _find_case(cases, test)
-        if case is None:
-            unknown.append(why)
-            continue
-        full, _name, state, detail = case
-        others = [name for name in owners[full] if name != item["id"]]
-        if others:
-            unknown.append("%s is also expected to fail for %s" % (full, ", ".join(others)))
-        elif state == "passed":
-            passed.append("%s passed" % full)
-        elif state == "failure":
-            red.append("%s: %s" % (full, detail))
-        else:
-            unknown.append(full + {"skipped": " was skipped",
-                                   "error": " stopped with an error, not on an assertion: " + detail,
-                                   "load": " failed on code that does not load: " + detail}[state])
-    if passed:
-        return "NOT CAUGHT", passed
-    if unknown:
-        return "NOT DECIDED", unknown
-    return "RED as expected", red
+        names = dict.fromkeys(case[0] for cases in runs for case in cases if test in case[:2])
+        others = dict.fromkeys(other for full in names for other in owners[full] if other != item["id"])
+        outcome, reason = _judge_test(test, holding, runs, others)
+        reasons[outcome].append(reason)
+    if reasons["passed"]:
+        return "NOT CAUGHT", reasons["passed"]
+    if reasons["unknown"]:
+        return "NOT DECIDED", reasons["unknown"]
+    return "RED as expected", reasons["failure"]
 
 
-def _report_batch(args, breaks, cases, exit_code):
+def _evidence(args, report, captured, exit_code):
+    """The cases of one run, or NoEvidence when its failures would say nothing about the breaks."""
+    if not any(re.search(args.expect_ran, line, re.IGNORECASE) for line in captured):
+        raise NoEvidence("the output never matched --expect-ran '%s'; maybe no test ran (exit code %s)."
+                         % (args.expect_ran, exit_code))
+    cases = _read_report(report)
     control, why = _find_case(cases, args.control)
     if control is None or control[2] != "passed":
         raise NoEvidence("the control test did not pass: %s. With it down, a failing test says nothing about its "
-                         "break." % (why or "%s %s" % (control[0], control[3])))
-    failed = [case for case in cases if case[2] not in ("passed", "skipped")]
+                         "break." % (why or "%s %s" % (control[0], control[3] or control[2])))
+    failed = any(case[2] not in ("passed", "skipped") for case in cases)
     if failed and exit_code == 0:
         raise NoEvidence("the command exited 0, but the report holds failed tests")
     if exit_code != 0 and not failed:
         raise NoEvidence("the command exited %s, but the report holds no failed test" % exit_code)
+    return cases
+
+
+def _report_batch(breaks, subsets, runs):
     owners = {}
     for item in breaks:
         for test in item["tests"]:
-            case = _find_case(cases, test)[0]
-            if case:
-                owners.setdefault(case[0], {})[item["id"]] = True
+            for case in itertools.chain.from_iterable(runs):
+                if test in case[:2]:
+                    owners.setdefault(case[0], {})[item["id"]] = True
     count = {"RED as expected": 0, "NOT CAUGHT": 0, "NOT DECIDED": 0}
-    for item in breaks:
-        verdict, reasons = _judge(item, cases, owners)
+    for item, holding in zip(breaks, subsets):
+        verdict, reasons = _judge(item, holding, runs, owners)
         count[verdict] += 1
         say("safe-edit: %s — %s: %s" % (verdict, item["id"], "; ".join(reasons)))
-    for full, _name, _state, detail in failed:
-        if full not in owners:
-            say("safe-edit: FAILED, NOT ANNOUNCED — %s: %s" % (full, detail))
+    unannounced = {}
+    for full, _name, state, detail in itertools.chain.from_iterable(runs):
+        if state not in ("passed", "skipped") and full not in owners:
+            unannounced.setdefault(full, detail)
+    for full, detail in unannounced.items():
+        say("safe-edit: FAILED, NOT ANNOUNCED — %s: %s" % (full, detail))
     say("safe-edit: batch of %d: %d red, %d not caught, %d not decided." % ((len(breaks),) + tuple(count.values())))
     return 4 if count["NOT CAUGHT"] else 5 if count["NOT DECIDED"] else 0
 
 
-def _main_batch(argv):
+def _main_batch(argv, claims):
     args = _parse_batch(argv)
     breaks = _read_breaks(args.batch)
-    _settle_batch([item["path"] for item in breaks])
+    checked = _claim([item["path"] for item in breaks], claims)
     if args.restore:
-        say("safe-edit: nothing else to restore for this batch.")
+        say("safe-edit: nothing else to restore for %s." % ", ".join(checked))
         return 0
-    changes = _apply_breaks(breaks)
+    count, subsets = _subsets(len(breaks))
+    changes = _plan(breaks, count, subsets)
 
     shell = platform_shell()
-    files = [file for file, _original, _mutated in changes]
+    files = [file for file, _original, _contents in changes]
     folder = tempfile.mkdtemp(prefix="safe-edit-junit-")
-    report = os.path.join(folder, "junit.xml")
-    quoted = shlex.quote(report) if shell[0] == "sh" else "'%s'" % report.replace("'", "''")
-    command, args.run = args.run, args.run.replace("{junit}", quoted)
-    captured, saved = [], []
+    saved, runs = [], []
     try:
         try:
-            for file, original, mutated in changes:  # every backup exists before the first file changes
-                state = dict(_backup_state(file, original, mutated, shell), batch=files)
-                write_bytes(file + BACKUP_SUFFIX, json.dumps(state, indent=2).encode("utf-8"))
-                saved.append(file)
-            for file, _original, mutated in changes:
-                write_bytes(file, mutated)
-                if read_bytes(file) != mutated:
-                    raise RuntimeError("the mutated content did not land in %s" % file)
-            say("safe-edit: %d break(s) applied to %d file(s); running: %s" % (len(breaks), len(files), command))
-            exit_code = _run_command(args, shell, captured)
+            for change in changes:  # every backup exists before the first file changes
+                _save(*change, shell=shell, batch=files)
+                saved.append(change)
+            say("safe-edit: %d break(s) in %d file(s), %d runs of: %s" % (len(breaks), len(files), count, args.run))
+            for run in range(count):
+                for file, original, contents in changes:
+                    if contents[run] != (contents[run - 1] if run else original):
+                        write_bytes(file, contents[run])
+                holds = sum(run in holding for holding in subsets)
+                say("safe-edit: run %d of %d, %d break%s" % (run + 1, count, holds, "" if holds == 1 else "s"))
+                report = os.path.join(folder, "junit-%d.xml" % (run + 1))
+                quoted = shlex.quote(report) if shell[0] == "sh" else "'%s'" % report.replace("'", "''")
+                exit_code, captured = _run_command(args.run.replace("{junit}", quoted), args.working_directory, shell)
+                for file, _original, contents in changes:
+                    if read_bytes(file) != contents[run]:
+                        raise RuntimeError("%s changed during run %d, so the runs prove nothing" % (file, run + 1))
+                runs.append(_evidence(args, report, captured, exit_code))
         finally:
-            _each(saved, lambda file: restore_from_backup(file, file + BACKUP_SUFFIX))
-            say("safe-edit: restored %d file(s) (hash checked)." % len(saved))
-        if not any(re.search(args.expect_ran, line, re.IGNORECASE) for line in captured):
-            raise NoEvidence("the output never matched --expect-ran '%s'; maybe no test ran (exit code %s)."
-                             % (args.expect_ran, exit_code))
-        return _report_batch(args, breaks, _read_report(report), exit_code)
+            _restore_run(saved, "safe-edit: restored %d file(s) (hash checked)." % len(saved))
+        return _report_batch(breaks, subsets, runs)
     except NoEvidence as exc:
         say("safe-edit: NO EVIDENCE — %s" % exc)
         return 3
@@ -492,12 +708,18 @@ def _main_batch(argv):
 
 
 def _main(argv):
-    if any(arg == "--batch" or arg.startswith("--batch=") for arg in argv):
-        return _main_batch(argv)
+    with Claims() as claims:
+        if any(arg == "--batch" or arg.startswith("--batch=") for arg in argv):
+            return _main_batch(argv, claims)
+        return _main_single(argv, claims)
+
+
+def _main_single(argv, claims):
     args = _parse(argv)
-    file = _ready(args.path)
+    checked = _claim([args.path], claims)
+    file = os.path.abspath(args.path)
     if args.restore:
-        say("safe-edit: nothing else to restore for %s." % file)
+        say("safe-edit: nothing else to restore for %s." % ", ".join(checked))
         return 0
 
     if args.find == args.replace:
@@ -522,21 +744,15 @@ def _main(argv):
         return 0
 
     shell = platform_shell()
-    backup = file + BACKUP_SUFFIX
-    state = _backup_state(file, original, mutated, shell)
-    write_bytes(backup, json.dumps(state, indent=2).encode("utf-8"))
-
-    exit_code = None
-    captured = []
+    _save(file, original, [mutated], shell, [])
     try:
         write_bytes(file, mutated)
-        if sha256(read_bytes(file)) != state["mutatedSha256"]:
+        if read_bytes(file) != mutated:
             raise RuntimeError("the mutated content did not land in %s" % file)
         say("safe-edit: mutation applied (%d match(es)) to %s; running: %s" % (found, file, args.run))
-        exit_code = _run_command(args, shell, captured)
+        exit_code, captured = _run_command(args.run, args.working_directory, shell)
     finally:
-        restore_from_backup(file, backup)
-        say("safe-edit: restored %s (hash checked)." % file)
+        _restore_run([(file, original, [mutated])], "safe-edit: restored %s (hash checked)." % file)
 
     if not any(re.search(args.expect_ran, line, re.IGNORECASE) for line in captured):
         say("safe-edit: NO EVIDENCE — the output never matched --expect-ran '%s'; maybe no test ran (exit code %s)."

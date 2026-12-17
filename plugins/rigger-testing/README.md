@@ -44,11 +44,12 @@ back: `python safe_edit.py --path FILE --find TEXT --replace TEXT [--count N] [-
 [--working-directory DIR]`, or `--path FILE --restore` after a killed run. A value that starts with `-`
 goes with `=` (`--find=-X`). Its header lists the exit codes.
 
-`--batch BREAKS.json --run "COMMAND {junit}" --expect-ran REGEX --control TEST` applies many breaks at once, runs the
-command once, restores every file and judges each break by the tests it names, read from the command's JUnit XML
-(Pest, PHPUnit, pytest): red, not caught or not decided. The control test must pass, so a syntax error that fails
-everything proves nothing. `--batch BREAKS.json --restore` puts every file back after a killed run. The header of
-the script shows the JSON.
+`--batch BREAKS.json --run "COMMAND {junit}" --expect-ran REGEX --control TEST` spreads many breaks over a few runs of
+the command, each break in its own set of runs, restores every file and judges each break by the tests it names, read
+from the command's JUnit XML (Pest, PHPUnit, pytest): red, not caught or not decided. A break is red only when its
+tests fail in every run with it and pass in every run without it. The control test must pass in every run, so a syntax
+error that fails everything proves nothing. `--batch BREAKS.json --restore` puts every file back after a killed run,
+and so does `--path FILE --restore` on any file of the batch. The header of the script shows the JSON.
 
 ## Tests
 
