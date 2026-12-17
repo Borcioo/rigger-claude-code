@@ -96,7 +96,7 @@ class ConfigIsolationTests(unittest.TestCase):
                  for name in GUARD_TESTS]
         for proc in procs:   # cleanups run last-in first: each child is killed before the fake home goes
             self.addCleanup(proc.kill)
-        deadline = time.monotonic() + 100   # inside run_tests' TIMEOUT of 120 s for this file
+        deadline = time.monotonic() + run_tests.TIMEOUT - 30   # inside this file's own limit
         for name, proc in zip(GUARD_TESTS, procs):
             output = proc.communicate(timeout=max(1.0, deadline - time.monotonic()))[0].decode("utf-8", "replace")
             self.assertTrue(run_tests.evaluate(proc.returncode, output)["ok"], name + "\n" + output[-2000:])
