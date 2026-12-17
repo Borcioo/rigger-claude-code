@@ -44,6 +44,20 @@ back: `python safe_edit.py --path FILE --find TEXT --replace TEXT [--count N] [-
 [--working-directory DIR]`, or `--path FILE --restore` after a killed run. A value that starts with `-`
 goes with `=` (`--find=-X`). Its header lists the exit codes.
 
+`--batch BREAKS.json --run "COMMAND {junit}" --expect-ran REGEX --control TEST` spreads many breaks over a few runs of
+the command, each break in its own set of runs, restores every file and judges each break by the tests it names, read
+from the command's JUnit XML (Pest, PHPUnit, pytest): red, not caught or not decided. A break is red only when its
+tests fail in every run with it and pass in every run without it. Up to 4 breaks, each run holds one break. A break
+whose tests passed with other breaks in the run gets one more run alone before it is reported as not caught. The
+control test must pass in every run, so a syntax error that fails everything proves nothing. `--batch BREAKS.json
+--restore` puts every file back after a killed run, and so does `--path FILE --restore` on any file of the batch. The
+header of the script shows the JSON.
+
+A red break of a batch counts as a red run for a check off the risk floor. Break security, money and data-integrity
+checks one per run: in single mode, or in a batch of one break. From 5 breaks on, red is a pooled result: other
+breaks that together fail a test in exactly the runs of one break make it red although nothing catches it, and so does
+a break caught only together with another (redundant layers). Rerun alone a red break a decision rests on.
+
 ## Tests
 
 - `tools/weak-test-guard/tests/test_weak_test_guard.py`: the guard on real git repositories.

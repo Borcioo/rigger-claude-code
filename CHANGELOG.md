@@ -27,6 +27,12 @@ format. Releases are tagged `v<version>`.
 - rigger-core: the skill gate. A main session that commits, opens or merges a pull request, edits a test file or
   WordPress PHP, or dispatches a second subagent without having loaded the skill its trigger table names is asked
   to load it. The repeated call passes. Config key `skill_gate.enabled: false` turns it off.
+- rigger-testing: `safe_edit.py --batch` spreads a list of breaks over a few test runs, restores every file and reports
+  each break as red, not caught or not decided, from the runs' JUnit XML; a break is reported as not caught only after
+  a run that holds it alone. The `testing` skill now asks for red runs off the risk floor and test fixes in bulk, so a
+  session no longer pays one test start per break; security, money and data-integrity checks are still broken one
+  per run. In both modes `safe_edit.py` now refuses a file that another live run is using, and keeps an edit made
+  during the run beside the restored file.
 
 ### Changed
 
