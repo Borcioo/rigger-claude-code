@@ -94,6 +94,7 @@ class RunFileKillTests(unittest.TestCase):
         with self.fake_child(proc):
             result = self.run_file()
         self.assertEqual(result["note"], "timeout after 5 s")
+        self.assertTrue(result["timed_out"])
         self.assertEqual(proc.timeouts, [5, run_tests.KILL_TIMEOUT])
 
     def waited_limit(self, path):
@@ -279,6 +280,35 @@ class LoadRetryTests(unittest.TestCase):
         self.assertEqual(code, 1, output)
         self.assertEqual(sorted(self.calls), sorted(names))
         self.assertNotIn("LOAD-ONLY", output)
+
+    def test_a_file_that_met_its_time_limit_is_not_rerun(self):
+        self.make_files(["a", "b"])
+        fake = self.fake_run_file({"a": [False, True], "b": [False, True]})
+
+        def a_times_out(path, env, root):
+            return dict(fake(path, env, root), timed_out=path.stem == "test_a")
+
+        with mock.patch.object(run_tests, "run_file", a_times_out), mock.patch.object(run_tests, "SERIAL", ()), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            code = run_tests.main(["--min-files", "1"], root=self.root)
+        self.assertEqual(code, 1, output.getvalue())
+        self.assertEqual(sorted(self.calls), ["a", "b", "b"])
+        self.assertIn("failed 1, skipped 0, load-only 1", output.getvalue())
+
+    def test_each_result_reaches_a_redirected_output_before_the_next_file(self):
+        self.make_files(["a", "b"])
+        raw, fake, seen = io.BytesIO(), self.fake_run_file({}), []
+
+        def look(path, env, root):
+            seen.append(raw.getvalue().decode("utf-8"))
+            return fake(path, env, root)
+
+        with mock.patch.object(run_tests, "run_file", look), \
+                mock.patch.object(run_tests, "SERIAL", ("tests/test_a.py", "tests/test_b.py")), \
+                contextlib.redirect_stdout(io.TextIOWrapper(raw, encoding="utf-8")):
+            run_tests.main(["--min-files", "1"], root=self.root)
+        self.assertNotIn("test_a.py", seen[0])
+        self.assertIn("PASS tests/test_a.py", seen[1])
 
     def test_the_limit_itself_is_still_rerun(self):
         names = ["f%d" % index for index in range(run_tests.RERUN_LIMIT)]

@@ -28,8 +28,8 @@ started is killed.
 Files run in --jobs workers, those with a TIMEOUTS entry first, then each SERIAL file alone. Results print as files end, each with its
 seconds; the slowest SLOWEST files and the wall time print before the last line.
 
-Then each failed file is rerun once, alone, one at a time (not in --fix-round, and not when more than
-RERUN_LIMIT files failed). One that passes alone counts as passed: a `LOAD-ONLY <file>` line names it
+Then each failed file is rerun once, alone, one at a time (not in --fix-round, not when more than
+RERUN_LIMIT files failed, and not a file that met its time limit: a second hang could outlast the gate's leg). One that passes alone counts as passed: a `LOAD-ONLY <file>` line names it
 and the `# files` line ends with `, load-only N`. One that fails again stays failed, both outputs shown.
 
 --no-claude   pass HARNESS_NO_CLAUDE=1 to the tests (machines without the claude CLI; the tests
@@ -382,6 +382,7 @@ def run_file(path, env, root=ROOT, timeout=None):
         log.seek(0)
         output = log.read().decode("utf-8", "replace")
     result = judge(1 if returncode is None else returncode, output)
+    result["timed_out"] = returncode is None
     if returncode is None:
         result["note"] = "timeout after %d s" % timeout
         if survived:
@@ -774,6 +775,7 @@ def run_suite(groups, env, root, jobs, minimum, log, stop_at_failure=False):
             report(rel, result)
         else:
             report_agent(rel, result, log)
+        sys.stdout.flush()  # a gate that kills this run keeps what its log holds
         timings.append((result["seconds"], rel))
         for key in totals:
             totals[key] += result[key]
@@ -791,6 +793,8 @@ def run_suite(groups, env, root, jobs, minimum, log, stop_at_failure=False):
     # A few files failing is machine load until they fail alone too; many is a real break.
     if not stop_at_failure and 0 < len(failures) <= RERUN_LIMIT:
         for rel, (path, first) in failures.items():
+            if first.get("timed_out"):
+                continue
             again = run_file(path, env, root=root)
             if again["ok"]:
                 tell("LOAD-ONLY %s: failed in the shared run, passed alone [%.1f s]" % (rel, again["seconds"]), log)
