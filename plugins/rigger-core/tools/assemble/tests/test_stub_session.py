@@ -619,7 +619,7 @@ def scripted_session(test, tmp, label, names, script, cwd, extra=None, timeout=T
     is `/<command_name> <probe word>`; `tools` goes to --allowedTools. `pause`: seconds between
     two blocks of one message; `request_ids`: send the header of that name."""
     probe = "probe-" + uuid.uuid4().hex
-    settings = tmp / "settings.json"
+    settings = tmp / ("settings-%s.json" % label)
     settings.write_text(json.dumps({"claudeMdExcludes": ["**/CLAUDE.md"]}), encoding="utf-8")
     debug = tmp / ("debug-%s.log" % label)
     env = child_env({k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")
@@ -885,11 +885,18 @@ class ShellwiseFailureTests(unittest.TestCase):
 
     def test_an_injected_command_the_guard_cannot_check_is_refused(self):
         """Enough injected commands in one skill time their hooks out."""
-        for label, _, first_line, failure, _ in (case for case in self.CASES if case[1] == "Bash"):
+        def session(label, first_line, failure):
+            tmp = self.stand_in("skill-" + label, first_line, failure)
+            return skill_session(self, tmp, "skill-" + label, ("rigger-core", "rigger-shellwise"), "bash",
+                                 "late: !`echo ran > %s.txt`\n\npassed: !`echo M3P`\n" % self.FAIL)
+
+        cases = [case for case in self.CASES if case[1] == "Bash"]
+        with ThreadPoolExecutor(len(cases)) as pool:
+            sessions = [(label, pool.submit(session, label, first_line, failure))
+                        for label, _, first_line, failure, _ in cases]
+        for label, done in sessions:
             with self.subTest(guard=label):
-                tmp = self.stand_in("skill-" + label, first_line, failure)
-                cwd, body, _ = skill_session(self, tmp, "skill-" + label, ("rigger-core", "rigger-shellwise"), "bash",
-                                             "late: !`echo ran > %s.txt`\n\npassed: !`echo M3P`\n" % self.FAIL)
+                cwd, body, _ = done.result()
                 late = [line for line in body if line.startswith("late: ")]
                 self.assertEqual(len(late), 1, late)
                 self.assertFalse((cwd / (self.FAIL + ".txt")).exists(), "the unchecked command ran")
@@ -917,11 +924,16 @@ class TurnGuardSessionTests(unittest.TestCase):
     def test_a_background_gate_holds_the_turn(self):
         use = bash_use("toolu_gate", '"%s" long_job.py' % Path(sys.executable).as_posix(), run_in_background=True)
         # `claude -p` reports sdk-cli, which the guard never holds (its control); the desktop app's entrypoint is held.
-        for entrypoint, held in (("claude-desktop", True), (None, False)):
+        def session(label, entrypoint):
+            extra = {"CLAUDE_CODE_ENTRYPOINT": entrypoint} if entrypoint else {}
+            return scripted_session(self, self.tmp, label, ("rigger-core",), [use], self.cwd, extra)
+
+        cases = [("guard-claude-desktop", "claude-desktop", True), ("guard-sdk-cli", None, False)]
+        with ThreadPoolExecutor(len(cases)) as pool:
+            sessions = [(case, pool.submit(session, *case[:2])) for case in cases]
+        for (label, entrypoint, held), done in sessions:
             with self.subTest(entrypoint=entrypoint):
-                label = "guard-%s" % (entrypoint or "sdk-cli")
-                extra = {"CLAUDE_CODE_ENTRYPOINT": entrypoint} if entrypoint else {}
-                requests, debug = scripted_session(self, self.tmp, label, ("rigger-core",), [use], self.cwd, extra)
+                requests, debug = done.result()
                 self.assertIsNotNone(tool_result(requests, "toolu_gate"), "the background run did not start")
                 said = [line for body in requests for text in strings(body.get("messages")) for line in text.splitlines()
                         if line.startswith("turn-guard: background task ") and line.endswith("Block 1 of 2.")]

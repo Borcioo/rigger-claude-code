@@ -1472,6 +1472,15 @@ class RunTestsMainTests(unittest.TestCase):
             ["start-shared", "end-shared", "start-first", "end-first", "start-second", "end-second"],
         )
 
+    def test_files_with_their_own_limit_start_first(self):
+        for name in ("a", "b", "z"):
+            write_text(self.root / "tests" / ("test_%s.py" % name), LOG_SPAN % {"name": name})
+        with mock.patch.object(run_tests, "TIMEOUTS", {"tests/test_z.py": 600}):
+            code, output = self.main("--min-files", "3", "--jobs", "1")
+        self.assertEqual(code, 0, output)
+        spans = (self.root / "spans.txt").read_text(encoding="utf-8").split()
+        self.assertEqual([line for line in spans if line.startswith("start-")], ["start-z", "start-a", "start-b"])
+
     def test_slowest_files_are_listed_longest_first_and_cut_to_the_limit(self):
         for index in range(run_tests.SLOWEST + 2):
             write_text(self.root / "tests" / ("test_%02d.py" % index), "")

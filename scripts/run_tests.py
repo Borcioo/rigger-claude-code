@@ -25,11 +25,11 @@ A unittest file whose every test was skipped is reported as SKIP too, with each 
 A file still running after TIMEOUT seconds (its TIMEOUTS entry, where it has one) fails, and everything it
 started is killed.
 
-Files run in --jobs workers, then each SERIAL file alone. Results print as files end, each with its
+Files run in --jobs workers, those with a TIMEOUTS entry first, then each SERIAL file alone. Results print as files end, each with its
 seconds; the slowest SLOWEST files and the wall time print before the last line.
 
-Then each failed file is rerun once, alone, one at a time (not in --fix-round, and not when more than
-RERUN_LIMIT files failed). One that passes alone counts as passed: a `LOAD-ONLY <file>` line names it
+Then each failed file is rerun once, alone, one at a time (not in --fix-round, not when more than
+RERUN_LIMIT files failed, and not a file that met its time limit: a second hang could outlast the gate's leg). One that passes alone counts as passed: a `LOAD-ONLY <file>` line names it
 and the `# files` line ends with `, load-only N`. One that fails again stays failed, both outputs shown.
 
 --no-claude   pass HARNESS_NO_CLAUDE=1 to the tests (machines without the claude CLI; the tests
@@ -97,16 +97,17 @@ PATTERNS = (
 )
 CONTROL = "tests/control/failing_control.py"
 MIN_FILE = "scripts/run_tests.min"
-TIMEOUT = 120
-# A file that spawns hundreds of git and shell processes by design has its own limit: its quiet run takes 60-90 s
-# and a loaded gate nearly doubles that. Add a file here only with the spawn count that shows it.
+# Only a hang should meet this: with every core busy, files of 70-80 s ran past 120 s.
+TIMEOUT = 300
+# A file that spawns hundreds of git and shell processes by design has its own limit. Add a file here only with the
+# spawn count that shows it. These files also start first: one started last would run on alone.
 TIMEOUTS = {
-    "plugins/rigger-testing/tools/test-evidence/tests/test_commit_gate.py": 300,
-    "tests/test_assembly_golden.py": 300,  # 507 sh and 302 python starts; 33 s alone, 45-65 s in the gate
+    "plugins/rigger-testing/tools/test-evidence/tests/test_commit_gate.py": 600,
+    "tests/test_assembly_golden.py": 600,  # 507 sh and 302 python starts; 33 s alone, 45-65 s in the gate
     # 580 git and 375 hook (python) starts, each hook run starting git again; 110 s alone
-    "plugins/rigger-testing/tools/weak-test-guard/tests/test_weak_test_guard.py": 300,
-    # real claude sessions on the stub API; 135 s alone with SHELLWISE_ASSETS set
-    "plugins/rigger-core/tools/assemble/tests/test_stub_session.py": 300,
+    "plugins/rigger-testing/tools/weak-test-guard/tests/test_weak_test_guard.py": 600,
+    # real claude sessions on the stub API; 328 s with every core busy
+    "plugins/rigger-core/tools/assemble/tests/test_stub_session.py": 600,
 }
 KILL_TIMEOUT = 10
 # At most this many failed files are rerun alone; more is a real break, not load.
@@ -118,7 +119,6 @@ LOG_FOLDER = "harness-tests"
 # Wall-time budgets, live machine readings, or hundreds of process trees close to TIMEOUT: another
 # file's load fails them.
 SERIAL = (
-    "plugins/rigger-core/tools/assemble/tests/test_stub_session.py",
     "plugins/rigger-rules/tests/test_reinject.py",
     "tests/test_repo.py",
     "tests/test_sweep.py",
@@ -382,6 +382,7 @@ def run_file(path, env, root=ROOT, timeout=None):
         log.seek(0)
         output = log.read().decode("utf-8", "replace")
     result = judge(1 if returncode is None else returncode, output)
+    result["timed_out"] = returncode is None
     if returncode is None:
         result["note"] = "timeout after %d s" % timeout
         if survived:
@@ -401,9 +402,12 @@ def stop_running(futures):
 
 
 def run_files(files, env, root, jobs, on_result):
-    """Run `files` in `jobs` workers, then each SERIAL file alone; on_result gets each as it ends."""
+    """Run `files` in `jobs` workers, TIMEOUTS files first, then each SERIAL file alone.
+
+    on_result gets each as it ends."""
     alone = [path for path in files if path.relative_to(root).as_posix() in SERIAL]
-    shared = [path for path in files if path not in alone]
+    shared = sorted((path for path in files if path not in alone),
+                    key=lambda path: path.relative_to(root).as_posix() not in TIMEOUTS)
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         futures = {pool.submit(run_file, path, env, root=root): path for path in shared}
         try:
@@ -771,6 +775,7 @@ def run_suite(groups, env, root, jobs, minimum, log, stop_at_failure=False):
             report(rel, result)
         else:
             report_agent(rel, result, log)
+        sys.stdout.flush()  # a gate that kills this run keeps what its log holds
         timings.append((result["seconds"], rel))
         for key in totals:
             totals[key] += result[key]
@@ -788,6 +793,8 @@ def run_suite(groups, env, root, jobs, minimum, log, stop_at_failure=False):
     # A few files failing is machine load until they fail alone too; many is a real break.
     if not stop_at_failure and 0 < len(failures) <= RERUN_LIMIT:
         for rel, (path, first) in failures.items():
+            if first.get("timed_out"):
+                continue
             again = run_file(path, env, root=root)
             if again["ok"]:
                 tell("LOAD-ONLY %s: failed in the shared run, passed alone [%.1f s]" % (rel, again["seconds"]), log)
