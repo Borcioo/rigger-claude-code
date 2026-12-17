@@ -44,6 +44,12 @@ back: `python safe_edit.py --path FILE --find TEXT --replace TEXT [--count N] [-
 [--working-directory DIR]`, or `--path FILE --restore` after a killed run. A value that starts with `-`
 goes with `=` (`--find=-X`). Its header lists the exit codes.
 
+`--batch BREAKS.json --run "COMMAND {junit}" --expect-ran REGEX --control TEST` applies many breaks at once, runs the
+command once, restores every file and judges each break by the tests it names, read from the command's JUnit XML
+(Pest, PHPUnit, pytest): red, not caught or not decided. The control test must pass, so a syntax error that fails
+everything proves nothing. `--batch BREAKS.json --restore` puts every file back after a killed run. The header of
+the script shows the JSON.
+
 ## Tests
 
 - `tools/weak-test-guard/tests/test_weak_test_guard.py`: the guard on real git repositories.
