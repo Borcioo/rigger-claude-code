@@ -54,8 +54,9 @@ control test must pass in every run, so a syntax error that fails everything pro
 header of the script shows the JSON.
 
 A red break of a batch counts as a red run for a check off the risk floor. Break security, money and data-integrity
-checks one per run: in single mode, or in a batch of one break. A break that is caught only together with another
-(redundant layers) can read as red in a batch.
+checks one per run: in single mode, or in a batch of one break. From 5 breaks on, red is a pooled result: other
+breaks that together fail a test in exactly the runs of one break make it red although nothing catches it, and so does
+a break caught only together with another (redundant layers). Rerun alone a red break a decision rests on.
 
 ## Tests
 

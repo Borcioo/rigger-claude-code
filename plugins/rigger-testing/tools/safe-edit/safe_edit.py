@@ -58,8 +58,10 @@ breaks, 4 runs for 5, 5 for 10, 9 for 100), restores every file and judges each 
   not caught only when a test passed there too (red when that run is red, else not decided). Anything else is not
   decided, and the line says why: run those breaks again, each alone.
 - A red break of a batch is red-run evidence for a check off the risk floor. Break a security, money or
-  data-integrity check one per run: in single mode, or in a batch of one break. A break that is caught only together
-  with another (redundant layers) can read as red in a batch.
+  data-integrity check one per run: in single mode, or in a batch of one break. Red from 5 breaks on is a pooled
+  result: other breaks that together fail a test in exactly the runs of one break make it red although nothing
+  catches it, and so does a break that is caught only together with another (redundant layers). Rerun alone a red
+  break your decision rests on.
 
 Exit codes with --batch: 0 = every break red, 1 and 2 as above, 3 = no evidence (--expect-ran, the report, the
 control test), 4 = at least one not caught (proved by a run that held it alone), 5 = none of those, but some not

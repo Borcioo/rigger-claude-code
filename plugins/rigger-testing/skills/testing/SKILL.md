@@ -101,7 +101,8 @@ The Tests rule holds what must hold; this skill is how to meet it with fewer, st
   header); never restore a mutation with `git checkout`.
   Do red runs off the risk floor in bulk through `--batch`, rerun alone each break it does not decide, and read the
   failure text of each red line. Break a security, money or data-integrity check one per run (single mode, or a
-  batch of one break): a break caught only together with another can read as red in a batch. Fix the failures of
+  batch of one break): from 5 breaks on, red is pooled, and breaks acting together can make a break read red
+  although nothing catches it alone; rerun alone a red break a decision rests on. Fix the failures of
   one test run in one round of edits, then run once.
 - A scratch copy of a worktree deletes its `.git` first: the copied pointer makes git act on the
   real worktree.
