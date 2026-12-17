@@ -3,6 +3,7 @@ and the batch mode: many breaks in a few runs.
 
 python -I -X utf8 test_safe_edit.py
 """
+import contextlib
 import importlib.util
 import json
 import os
@@ -20,17 +21,24 @@ TOOL_DIR = os.path.dirname(HERE)
 SCRIPT = os.path.join(TOOL_DIR, "safe_edit.py")
 sys.path.insert(0, TOOL_DIR)
 
-from safe_edit import _subsets, platform_shell  # noqa: E402  (platform_shell only picks a test command's quoting)
+from safe_edit import _subsets, platform_shell  # noqa: E402
 
-POWERSHELL = platform_shell()[0] != "sh"
+# The tests that are not about the shell run the tool with its commands going through sh, which starts in a fraction
+# of the time pwsh takes on Windows. `real_shell=True` runs the script as users do.
+SHELL = ["sh", "-c"] if shutil.which("sh") else platform_shell()
+POWERSHELL = SHELL[0] != "sh"
+DRIVER = ("import sys; sys.path.insert(0, %r); import safe_edit as S; S.platform_shell = lambda: %r\n%%s\n"
+          "sys.exit(S.main(sys.argv[1:]))" % (TOOL_DIR, SHELL))
 # A command that prints `# tests 1` and exits 1 when the mutation (`guard = off`) is in the file it is given.
 CHECK = ("import sys; t = open(sys.argv[1], encoding='utf-8').read(); bad = 'guard = off' in t; "
          "print('# tests 1'); sys.exit(1 if bad else 0)")
-KILL = "Stop-Process -Id (Get-Process -Id $PID).Parent.Id -Force" if POWERSHELL else "kill -9 $PPID"
+# Kills the tool, whose pid is in the backup of the file it is given.
+KILL = ("import json, os, sys; "
+        "os.kill(json.load(open(sys.argv[1] + '.safe-edit-backup', encoding='utf-8'))['pid'], 9)")
 
 
 def command(*argv, powershell=POWERSHELL):
-    """One command string for the platform shell: `argv` quoted for it."""
+    """One command string for the shell: `argv` quoted for it."""
     if powershell:
         return "& " + " ".join("'" + part.replace("'", "''") + "'" for part in argv)
     return " ".join(shlex.quote(part) for part in argv)
@@ -38,6 +46,10 @@ def command(*argv, powershell=POWERSHELL):
 
 def python_command(code, *args):
     return command(sys.executable, "-I", "-c", code, *args)
+
+
+def kill(path):
+    return python_command(KILL, path)
 
 
 class SafeEditCase(unittest.TestCase):
@@ -58,10 +70,33 @@ class SafeEditCase(unittest.TestCase):
     def text(self, path):
         return self.read(path).decode("utf-8")
 
-    def safe_edit(self, *argv, env=None):
-        proc = subprocess.run([sys.executable, "-I", "-X", "utf8", SCRIPT] + list(argv), stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180, env=env)
+    def tool(self, real_shell=False):
+        return [sys.executable, "-I", "-X", "utf8"] + ([SCRIPT] if real_shell else ["-B", "-c", DRIVER % ""])
+
+    def safe_edit(self, *argv, env=None, real_shell=False):
+        proc = subprocess.run(self.tool(real_shell) + list(argv), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=180, env=env)
         return proc.returncode, proc.stdout.decode("utf-8").splitlines()
+
+    @contextlib.contextmanager
+    def patched(self, **values):
+        """The tool's module in this process, with these names replaced and its commands going through SHELL."""
+        import safe_edit
+        values.setdefault("platform_shell", lambda: SHELL)
+        real = {name: getattr(safe_edit, name) for name in values}
+        for name, value in values.items():
+            setattr(safe_edit, name, value)
+        try:
+            yield safe_edit
+        finally:
+            for name, value in real.items():
+                setattr(safe_edit, name, value)
+
+    def in_process(self, *argv):
+        """(exit code, output lines) of the tool run in this process."""
+        lines = []
+        with self.patched(say=lines.append) as safe_edit:
+            return safe_edit.main(list(argv)), lines
 
     def write(self, path, data):
         with open(path, "wb") as handle:
@@ -72,8 +107,8 @@ class SafeEditCase(unittest.TestCase):
 
     def driven(self, patch, *argv):
         """The tool in its own process, after `patch` changed its module `S`."""
-        code = "import os, sys; sys.path.insert(0, %r); import safe_edit as S\n%s\nsys.exit(S.main(sys.argv[1:]))"
-        proc = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-c", code % (TOOL_DIR, patch)] + list(argv),
+        code = DRIVER % ("import os\n" + patch)
+        proc = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", "-c", code] + list(argv),
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
         return proc.returncode, proc.stdout.decode("utf-8").splitlines()
 
@@ -198,7 +233,7 @@ class SafeEditTests(SafeEditCase):
 
     def test_a_killed_run_leaves_a_backup_and_the_next_call_restores_the_file(self):
         path = self.fixture("killed.txt", "guard = on\nother edit kept\n")
-        self.safe_edit("--path", path, "--find", "guard = on", "--replace", "guard = off", "--run", KILL,
+        self.safe_edit("--path", path, "--find", "guard = on", "--replace", "guard = off", "--run", kill(path),
                        "--expect-ran", "x")
         self.assertEqual(self.text(path), "guard = off\nother edit kept\n")  # the mutation stays after the kill
         self.assertTrue(os.path.exists(path + ".safe-edit-backup"))
@@ -211,7 +246,7 @@ class SafeEditTests(SafeEditCase):
 
     def test_a_backup_whose_file_changed_since_is_refused_and_nothing_is_overwritten(self):
         path = self.fixture("drifted.txt", "guard = on\n")
-        self.safe_edit("--path", path, "--find", "guard = on", "--replace", "guard = off", "--run", KILL,
+        self.safe_edit("--path", path, "--find", "guard = on", "--replace", "guard = off", "--run", kill(path),
                        "--expect-ran", "x")
         with open(path, "wb") as handle:
             handle.write(b"someone edited this\n")
@@ -225,7 +260,7 @@ class SafeEditTests(SafeEditCase):
 
     def killed_run(self, name):
         path = self.fixture(name, "guard = on\n")
-        self.safe_edit("--path", path, "--find", "guard = on", "--replace", "guard = off", "--run", KILL,
+        self.safe_edit("--path", path, "--find", "guard = on", "--replace", "guard = off", "--run", kill(path),
                        "--expect-ran", "x")
         self.assertTrue(os.path.exists(path + ".safe-edit-backup"))
         return path
@@ -281,17 +316,20 @@ class SafeEditTests(SafeEditCase):
     def test_an_edit_made_during_the_run_is_kept_beside_the_restored_file(self):
         path = self.fixture("edited.txt", "guard = on\n")
         self.fixture("edited.txt.safe-edit-edited", "an earlier one\n")
+        self.fixture("edited.txt.safe-edit-edited-2", "the second\n")
         code, lines = self.safe_edit(*self.red_args(path, code="import sys; open(sys.argv[1], 'ab').write(b'mine'); "
                                                                "print('# tests 1'); sys.exit(1)"))
         self.assertEqual(code, 1, lines)
         self.assertEqual(lines[-3:], [
-            "safe-edit: %s was edited during the run; that content is kept at %s.safe-edit-edited-2." % (path, path),
+            "safe-edit: %s was edited during the run; that content is kept at %s.safe-edit-edited-3." % (path, path),
             "safe-edit: restored %s (hash checked)." % path,
             "safe-edit: FAILED — RuntimeError: edited during the run, so its result proves nothing: " + path])
         self.assertEqual(self.text(path), "guard = on\n")
-        self.assertEqual(self.text(path + ".safe-edit-edited-2"), "guard = off\nmine")
+        self.assertEqual(self.text(path + ".safe-edit-edited-3"), "guard = off\nmine")
         self.assertEqual(self.text(path + ".safe-edit-edited"), "an earlier one\n")
-        self.assertEqual(self.left(), ["edited.txt.safe-edit-edited", "edited.txt.safe-edit-edited-2"])
+        self.assertEqual(self.text(path + ".safe-edit-edited-2"), "the second\n")
+        self.assertEqual(self.left(), ["edited.txt.safe-edit-edited", "edited.txt.safe-edit-edited-2",
+                                       "edited.txt.safe-edit-edited-3"])
 
     def test_a_backup_that_appears_after_the_check_is_not_overwritten(self):
         path = self.fixture("raced.txt", "guard = on\n")
@@ -322,7 +360,6 @@ class SafeEditTests(SafeEditCase):
 
     def killed_write(self, path, argv, kill_on):
         """Run main in process; the `kill_on`-th os.replace is the kill: the temp file was written, nothing else."""
-        import safe_edit
         calls = []
         real = os.replace
 
@@ -337,7 +374,7 @@ class SafeEditTests(SafeEditCase):
 
         saved, os.replace = os.replace, replace
         try:
-            with self.assertRaises(Killed):
+            with self.assertRaises(Killed), self.patched() as safe_edit:
                 safe_edit._main(argv)
         finally:
             os.replace = saved
@@ -528,9 +565,11 @@ class SafeEditTests(SafeEditCase):
         path = self.fixture("shell.txt", "guard = on\n")
         seen = os.path.join(self.work, "backup-seen.json")
         copy = "import shutil, sys; shutil.copyfile(sys.argv[1] + '.safe-edit-backup', sys.argv[2])"
-        args = ["--path", path, "--find", "guard = on", "--replace", "guard = off", "--run",
-                python_command(copy + "; print('# tests 1'); sys.exit(1)", path, seen), "--expect-ran", "# tests 1"]
-        code, lines = self.safe_edit(*args)
+        run = command(sys.executable, "-I", "-c", copy + "; print('# tests 1'); sys.exit(1)", path, seen,
+                      powershell=platform_shell()[0] != "sh")
+        args = ["--path", path, "--find", "guard = on", "--replace", "guard = off", "--run", run, "--expect-ran",
+                "# tests 1"]
+        code, lines = self.safe_edit(*args, real_shell=True)
         self.assertEqual(code, 0, lines)
         shell = json.loads(self.read(seen).decode("utf-8"))["shell"]
         pwsh = shutil.which("pwsh") if os.name == "nt" else None
@@ -543,11 +582,19 @@ class SafeEditTests(SafeEditCase):
 
 # A stand-in test runner: one test per `<letter> = <value>` line of the files it is given, its report in the shapes
 # Pest and pytest write (nested suites, `name`/`classname`, failure text in an attribute or in the body).
+# `x = unless:yz:value` acts as `x = value` while neither y nor z is off, and as `x = on` when one of them is.
 RUNNER = r'''
 import re, sys
 from xml.sax.saxutils import quoteattr
 report, files = sys.argv[-1], sys.argv[1:-1]
-values = dict(re.findall(r"(?m)^(\w) = (.*)$", "\n".join(open(f, encoding="utf-8-sig").read() for f in files)))
+given = dict(re.findall(r"(?m)^(\w) = (.*)$", "\n".join(open(f, encoding="utf-8-sig").read() for f in files)))
+def effective(value):
+    if value.startswith("unless:"):
+        hiding, value = value[len("unless:"):].split(":", 1)
+        if any(given.get(key) == "off" for key in hiding):
+            return "on"
+    return value
+values = {key: effective(value) for key, value in given.items()}
 HEAD = '<?xml version="1.0" encoding="UTF-8"?>\n<testsuites><testsuite name="all"><testsuite name="inner">'
 TAIL = "</testsuite></testsuite></testsuites>"
 BODY = {
@@ -631,8 +678,8 @@ class BatchTests(SafeEditCase):
         run = run or command(sys.executable, "-I", self.runner, self.one, self.two) + " {junit}"
         return ["--batch", spec, "--run", run, "--expect-ran", expect, "--control", control]
 
-    def batch(self, breaks, env=None, **more):
-        return self.safe_edit(*self.batch_args(breaks, **more), env=env)
+    def batch(self, breaks, env=None, real_shell=False, **more):
+        return self.safe_edit(*self.batch_args(breaks, **more), env=env, real_shell=real_shell)
 
     def recorded(self, breaks):
         """(output lines, the copies of the first file that the runs of a batch saw)."""
@@ -700,10 +747,12 @@ class BatchTests(SafeEditCase):
                 ([self.change("d", tests=["guards f"]), self.change("c")],
                  "NOT DECIDED — break-d: tests.GuardTest::guards f failed or was skipped also without this break: "
                  "another break does that, or it was so before"),
-                ([harmless, self.change("b"), self.change("c"), self.change("d")],
+                # From 5 breaks on a run holds several: a and b share their first run only.
+                ([harmless, self.change("b"), self.change("c"), self.change("d"), self.change("e")],
                  "NOT DECIDED — break-a: tests.GuardTest::guards a or b failed or was skipped also without this break: "
                  "another break does that, or it was so before"),
-                ([self.change("a", tests=["guards a and b"]), self.change("b"), self.change("c"), self.change("d")],
+                ([self.change("a", tests=["guards a and b"]), self.change("b"), self.change("c"), self.change("d"),
+                  self.change("e")],
                  "NOT DECIDED — break-a: tests.GuardTest::guards a and b failed in only 1 of the 2 runs with this "
                  "break: it takes another break too, or the test is flaky"),
                 ([self.change("a"), self.change("c", "still on", ["guards a"]), self.change("b"), self.change("d")],
@@ -714,11 +763,12 @@ class BatchTests(SafeEditCase):
                 self.assert_restored()
 
     def test_the_runs_of_a_break_are_few_and_never_include_those_of_another(self):
-        for breaks, runs in ((1, 2), (2, 2), (3, 3), (4, 4), (10, 5), (70, 8), (100, 9)):
+        for breaks, runs, size in ((1, 1, 1), (2, 2, 1), (3, 3, 1), (4, 4, 1), (5, 4, 2), (10, 5, 2), (70, 8, 4),
+                                   (100, 9, 4)):
             with self.subTest(breaks):
                 count, subsets = _subsets(breaks)
                 self.assertEqual((count, len(subsets), len(set(subsets))), (runs, breaks, breaks))
-                self.assertEqual({len(subset) for subset in subsets}, {runs // 2})
+                self.assertEqual({len(subset) for subset in subsets}, {size})
                 self.assertLessEqual(frozenset().union(*subsets), frozenset(range(runs)))
 
     def test_breaks_that_share_a_test_are_not_decided_and_name_each_other(self):
@@ -732,24 +782,91 @@ class BatchTests(SafeEditCase):
         self.assertEqual(lines[-1], "safe-edit: batch of 4: 2 red, 0 not caught, 2 not decided.")
 
     def test_a_test_that_did_not_fail_on_an_assertion_decides_nothing(self):
-        guards_d = "tests.GuardTest::guards d "
-        for value, tests, reason in (
-                ("error", None, guards_d + "stopped with an error, not on an assertion: "
-                                           "it throwsRuntimeException: boom"),
-                ("syntax", None, guards_d + "failed on code that does not load: Expected status 403 but received 500."),
-                ("import", None, guards_d + "failed on code that does not load: ModuleNotFoundError: No module "
-                                            "named x"),
-                ("skip", None, guards_d + "was skipped"),
-                ("off", ["guards x"], "no test named 'guards x' in the report"),
-                ("off", ["same"], "'same' names 2 tests in the report; write classname::name"),
-                ("off", ["tests.GuardTest::twin"],
-                 "'tests.GuardTest::twin' names 2 tests in the report; nothing tells them apart")):
-            with self.subTest(value=value, tests=tests):
-                code, lines = self.batch([self.change("c"), self.change("d", value, tests)])
-                self.assertEqual(code, 5, lines)
-                self.assertIn("safe-edit: NOT DECIDED — break-d: " + reason, lines)
-                self.assertIn("safe-edit: RED as expected — break-c: tests.GuardTest::guards c: " + FAILED, lines)
-                self.assert_restored()
+        # (the line of a break, that line with the break in, the tests it names, its verdict), all in one batch.
+        rows = (
+            ("c = on", "c = off", None, "RED as expected — c: tests.GuardTest::guards c: " + FAILED),
+            ("d = on", "d = error", None, "NOT DECIDED — d: tests.GuardTest::guards d stopped with an error, not on an "
+                                          "assertion: it throwsRuntimeException: boom"),
+            ("e = on", "e = syntax", None, "NOT DECIDED — e: tests.GuardTest::guards e failed on code that does not "
+                                           "load: Expected status 403 but received 500."),
+            ("f = on", "f = import", None, "NOT DECIDED — f: tests.GuardTest::guards f failed on code that does not "
+                                           "load: ModuleNotFoundError: No module named x"),
+            ("g = on", "g = skip", None, "NOT DECIDED — g: tests.GuardTest::guards g was skipped"),
+            ("h = on", "h = off", ["guards x"], "NOT DECIDED — h: no test named 'guards x' in the report"),
+            ("i = on", "i = off", ["same"], "NOT DECIDED — i: 'same' names 2 tests in the report; write "
+                                            "classname::name"),
+            ("j = on", "j = off", ["tests.GuardTest::twin"],
+             "NOT DECIDED — j: 'tests.GuardTest::twin' names 2 tests in the report; nothing tells them apart"),
+            # Skipped, not passed, in the runs without the break.
+            ("k = skip", "k = off", None, "NOT DECIDED — k: tests.GuardTest::guards k failed or was skipped also "
+                                          "without this break: another break does that, or it was so before"),
+            # A test that passed decides, even beside one that decides nothing: guards m is always skipped.
+            ("l = on", "l = still on", ["guards l", "guards m"],
+             "NOT CAUGHT — l (run alone): tests.GuardTest::guards l passed"),
+            # A test that is there only with the break.
+            ("n = on", "n = on\nz = off", ["guards z"], "NOT DECIDED — n: no test named 'guards z' in the report"))
+        text = "".join(line + "\n" for line, _broken, _tests, _verdict in rows) + "m = skip\n"
+        path = self.fixture("table.txt", text)
+        code, lines = self.batch([{"id": line[0], "path": path, "find": line, "replace": broken,
+                                   "tests": tests or ["guards " + line[0]]} for line, broken, tests, _verdict in rows],
+                                 run=command(sys.executable, "-I", self.runner, path) + " {junit}")
+        self.assertEqual(code, 4, lines)
+        self.assertEqual([line[len("safe-edit: "):] for line in lines if line.startswith(("safe-edit: RED",
+                                                                                          "safe-edit: NOT"))],
+                         [verdict for _line, _broken, _tests, verdict in rows])
+        self.assertEqual((self.text(path), self.left()), (text, []))
+
+    HIDDEN = "p = on\nq = on\nr = off\ns = on\nt = on\nu = on\n"
+
+    def hidden(self, alone, first=""):
+        """Six breaks in four runs: p, q, r | p, s, t | q, s, u | r, t, u. p fails its test only without q and s, which
+        share its runs; r, whose test fails before any break, acts as `alone` only without q and u, which share its
+        runs; t is caught by nothing. `first` comes before the runner in the command."""
+        breaks = (("p", "on", "unless:qs:off"), ("q", "on", "off"), ("r", "off", "unless:qu:" + alone),
+                  ("s", "on", "off"), ("t", "on", "still on"), ("u", "on", "off"))
+        path = self.fixture("hidden.txt", self.HIDDEN)
+        return path, self.batch_args([{"id": letter, "path": path, "find": "%s = %s" % (letter, before),
+                                       "replace": "%s = %s" % (letter, after), "tests": ["guards " + letter]}
+                                      for letter, before, after in breaks],
+                                     run=first + command(sys.executable, "-I", self.runner, path) + " {junit}")
+
+    def test_a_break_not_caught_together_with_others_is_run_alone_before_it_is_called_not_caught(self):
+        path, args = self.hidden("off")
+        code, lines = self.safe_edit(*args)
+        self.assertEqual(code, 4, lines)
+        self.assertEqual([line for line in lines if line.startswith("safe-edit: run ")],
+                         ["safe-edit: run %d of 4, 3 breaks" % number for number in range(1, 5)] + [
+                             "safe-edit: run %d, %s alone: it was not caught together with other breaks, which can "
+                             "hide it" % (number, letter) for number, letter in ((5, "p"), (6, "r"), (7, "t"))])
+        self.assertEqual(lines[lines.index("safe-edit: restored 1 file(s) (hash checked).") + 1:], [
+            "safe-edit: RED as expected — p (run alone): tests.GuardTest::guards p: " + FAILED,
+            "safe-edit: RED as expected — q: tests.GuardTest::guards q: " + FAILED,
+            "safe-edit: NOT DECIDED — r (run alone): tests.GuardTest::guards r failed or was skipped also without this "
+            "break: another break does that, or it was so before",
+            "safe-edit: RED as expected — s: tests.GuardTest::guards s: " + FAILED,
+            "safe-edit: NOT CAUGHT — t (run alone): tests.GuardTest::guards t passed",
+            "safe-edit: RED as expected — u: tests.GuardTest::guards u: " + FAILED,
+            "safe-edit: batch of 6: 4 red, 1 not caught, 1 not decided."])
+        self.assertEqual((self.text(path), self.left()), (self.HIDDEN, []))
+
+        path, args = self.hidden("fatal")  # a run of one break alone needs the same evidence
+        code, lines = self.safe_edit(*args)
+        self.assertEqual(code, 3, lines)
+        self.assertTrue(lines[-1].startswith("safe-edit: NO EVIDENCE — the command wrote no JUnit XML"), lines)
+        self.assertEqual([line for line in lines if " alone: " in line or "RED as" in line], [
+            "safe-edit: run 5, p alone: it was not caught together with other breaks, which can hide it",
+            "safe-edit: run 6, r alone: it was not caught together with other breaks, which can hide it"])
+        self.assertEqual((self.text(path), self.left()), (self.HIDDEN, []))
+
+    def test_a_kill_in_a_run_of_one_break_alone_is_put_right_by_the_next_restore(self):
+        alone = self.HIDDEN.replace("t = on", "t = still on")
+        kill_alone = "import sys\nif open(sys.argv[1], encoding='utf-8').read() == sys.argv[2]: exec(sys.argv[3])"
+        path = os.path.join(self.work, "hidden.txt")
+        path, args = self.hidden("off", python_command(kill_alone, path, alone, KILL) + "; ")
+        self.safe_edit(*args)
+        self.assertEqual(self.text(path), alone)
+        code, lines = self.in_process(*args[:2], "--restore")
+        self.assertEqual((code, self.text(path), self.left()), (0, self.HIDDEN, []), lines)
 
     def test_a_failure_is_judged_by_the_kind_of_its_message(self):
         failure = "<failure message=%s>%s</failure>"
@@ -851,11 +968,12 @@ class BatchTests(SafeEditCase):
         if not os.path.exists(other):  # a file system that tells case apart: through a linked folder
             os.symlink(self.work, os.path.join(self.work, "alias"))
             other = os.path.join(self.work, "alias", "one.txt")
+        # Five breaks: the runs hold b, a, c | b, d, e | a, d | c, e, then a alone (its test passed).
         lines, seen = self.recorded([self.change("b", "off\nx", path=other), self.change("a", "b = on"),
-                                     self.change("c"), self.change("d")])
+                                     self.change("c"), self.change("d"), self.change("e")])
         self.assertEqual([self.text(path) for path in seen], [
-            "a = b = on\nb = off\nx\nc = on\n", "a = on\nb = off\nx\nc = off\n", "a = b = on\nb = on\nc = off\n",
-            "a = on\nb = on\nc = on\n"], lines)
+            "a = b = on\nb = off\nx\nc = off\n", "a = on\nb = off\nx\nc = on\n", "a = b = on\nb = on\nc = on\n",
+            "a = on\nb = on\nc = off\n", "a = b = on\nb = on\nc = on\n"], lines)
         self.assert_restored()
 
     def test_two_contents_of_a_file_never_share_the_second_that_bytecode_caches_compare(self):
@@ -869,12 +987,14 @@ class BatchTests(SafeEditCase):
     def test_real_pytest_runs_are_judged(self):
         module = self.fixture("guarded.py", "LIMIT = 5\ndef owner(user):\n    return user == 'me'\n"
                                             "def parse(text):\n    if text == '(': raise SyntaxError(text)\n"
-                                            "def total(count):\n    return count\n")
+                                            "def total(count):\n    return count\n"
+                                            "def name():\n    return 'x'\n")
         tests = self.fixture("test_guarded.py", "import guarded, pytest\n"
                              "def test_owner(): assert not guarded.owner('x')\n"
                              "def test_parse():\n    with pytest.raises(SyntaxError): guarded.parse('(')\n"
                              "def test_total(): assert guarded.total(1) == 1\n"
                              "def test_limit(): assert guarded.owner('me')\n"
+                             "def test_name(): assert guarded.name() == 'x'\n"
                              "def test_control(): assert True\n")
         self.fixture("pytest.ini", "[pytest]\n")  # else pytest looks for a project in the folders above
         run = command(sys.executable, "-I", "-m", "pytest", "-q", "-p", "no:cacheprovider", tests)
@@ -882,31 +1002,34 @@ class BatchTests(SafeEditCase):
             [{"id": name, "path": module, "find": find, "replace": replace, "tests": ["test_" + name]}
              for name, find, replace in (
                  ("owner", "user == 'me'", "user != '12'"), ("parse", "text == '('", "text == ')'"),
-                 ("total", "return count", "return cuont"), ("limit", "LIMIT = 5", "LIMIT = 6"))],
+                 ("total", "return count", "return cuont"), ("limit", "LIMIT = 5", "LIMIT = 6"),
+                 ("name", "return 'x'", "return 'y'"))],
             run=run + " --junitxml={junit}", expect="passed|failed", control="test_control")
         self.assertEqual(code, 4, lines)
         self.assertEqual([line.split(": ")[1] for line in lines if line.startswith("safe-edit: ") and " — " in line], [
-            "RED as expected — owner", "RED as expected — parse", "NOT DECIDED — total", "NOT CAUGHT — limit"], lines)
+            "RED as expected — owner", "RED as expected — parse", "NOT DECIDED — total",
+            "NOT CAUGHT — limit (run alone)", "RED as expected — name"], lines)
 
     def test_the_report_path_is_quoted_for_each_shell(self):
         folder = os.path.join(self.work, "it's a $HOME")
         os.mkdir(folder)
-        shells = [(POWERSHELL, os.environ["PATH"])]
+        platform = platform_shell()[0] != "sh"
+        shells = [(platform, os.environ["PATH"])]
         sh = shutil.which("sh")
-        if POWERSHELL and sh:
+        if platform and sh:
             self.assertIsNone(shutil.which("pwsh", path=os.path.dirname(sh)))
             shells.append((False, os.path.dirname(sh)))
         for powershell, path in shells:
             with self.subTest(powershell=powershell):
                 env = dict(os.environ, TEMP=folder, TMP=folder, TMPDIR=folder, PATH=path)
                 run = command(sys.executable, "-I", self.runner, self.one, self.two, powershell=powershell) + " {junit}"
-                code, lines = self.batch([self.change("a"), self.change("d")], env=env, run=run)
+                code, lines = self.batch([self.change("a"), self.change("d")], env=env, run=run, real_shell=True)
                 self.assertEqual(code, 0, lines)
                 self.assertEqual(os.listdir(folder), [])
 
-    def killed_batch(self):  # the first of four runs holds the first two breaks
-        self.batch([self.change(letter) for letter in "adbe"], run=KILL + " # {junit}")
-        self.assertEqual(self.contents(), (b"a = off\nb = on\nc = on\n", b"\xef\xbb\xbfd = off\r\ne = on\r\n"))
+    def killed_batch(self):  # the first of four runs holds the first three breaks
+        self.batch([self.change(letter) for letter in "adbec"], run=kill(self.one) + " # {junit}")
+        self.assertEqual(self.contents(), (b"a = off\nb = off\nc = on\n", b"\xef\xbb\xbfd = off\r\ne = on\r\n"))
 
     def test_a_killed_run_is_restored_in_every_file_even_by_a_batch_that_names_only_one(self):
         self.killed_batch()
@@ -935,7 +1058,7 @@ class BatchTests(SafeEditCase):
                 break
             seen.add(self.contents())
             by_path = step % 2
-            again, lines = self.safe_edit(*(["--path", self.two] if by_path else args[:2]), "--restore")
+            again, lines = self.in_process(*(["--path", self.two] if by_path else args[:2]), "--restore")
             self.assertEqual((step, again, self.contents()), (step, 0, self.before), lines)
             if not by_path:
                 self.assertEqual((step, self.left()), (step, []))
@@ -956,7 +1079,7 @@ class BatchTests(SafeEditCase):
             code, lines = self.driven(DIE % step, "--path", self.one, "--restore")
             if code != 9:
                 break
-            again, lines = self.safe_edit(*args[:2], "--restore")
+            again, lines = self.in_process(*args[:2], "--restore")
             self.assertEqual((step, again), (step, 0), lines)
             self.assert_restored()
         self.assertEqual(code, 0, lines)
@@ -1015,7 +1138,7 @@ class BatchTests(SafeEditCase):
                   wait + python_command(CHECK, self.one), "--expect-ran", "# tests 1"]
         narrow = self.fixture("narrow.json", json.dumps([self.change("b")]))
         for live in (batch, single):
-            proc = subprocess.Popen([sys.executable, "-I", "-X", "utf8", SCRIPT] + live, stdin=subprocess.DEVNULL,
+            proc = subprocess.Popen(self.tool() + live, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 end = time.time() + 60

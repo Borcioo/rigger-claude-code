@@ -20,7 +20,8 @@ red run safe:
   when the file still holds what that run wrote; if it changed since, the script refuses and says so;
 - a file that a live run is using is refused: that run holds a lock on `<file>.safe-edit-lock`, which the system drops
   when the process ends, however it ends. A lock file that is a link, or holds anything but a pid, is refused;
-  no file the script writes is written through a link.
+  a link found at a temp name is removed before the file is created there. On Windows a dangling link planted at a
+  temp name in the moment between that removal and the create is written through.
 
 Line endings and a UTF-8 BOM are kept: in a CRLF file, a newline in --find/--replace becomes CRLF.
 A value that starts with `-` goes with `=`: `--find=-X` (`--find -X` reads -X as an option).
@@ -36,8 +37,8 @@ itself failed, 2 = refused (usage, no or too many matches, a stale backup that c
 mutation was not caught). Without --run the edit is applied and kept (exit 0) or refused (exit 2); there is
 no backup, so --restore cannot undo it: revert with the inverse --find/--replace.
 
---batch takes many breaks from a JSON file, spreads them over a few runs of the command (2 runs for 2 breaks, 5 for
-10, 9 for 100), restores every file and judges each break by the tests it names:
+--batch takes many breaks from a JSON file, spreads them over a few runs of the command (one run per break up to 4
+breaks, 4 runs for 5, 5 for 10, 9 for 100), restores every file and judges each break by the tests it names:
 
   [{"id": "no-owner-check", "path": "src/Gate.php", "find": "if ($owner)", "replace": "if (true)", "count": 1,
     "tests": ["Tests.Feature.GateTest::it refuses a stranger"]}, ...]
@@ -51,15 +52,18 @@ no backup, so --restore cannot undo it: revert with the inverse --find/--replace
   names.
 - --control names a test no break touches. It must pass in every run, else no break is reported at all: a syntax
   error that fails everything proves nothing. One run without evidence stops the batch.
-- Each break is in about half of the runs, no two breaks in the same ones. A break is red when each of its tests
-  failed on an assertion in every run with the break and passed in every run without it. It is not caught when one of
-  them passed in every run with the break. Anything else is not decided, and the line says why: run those breaks
-  again, each alone.
-- Several other breaks that together cover all runs of one break can still imitate it: read the failure text of each
-  red line; a break run alone is the full proof.
+- From 5 breaks on, each break is in about half of the runs, no two breaks in the same ones. A break is red when each
+  of its tests failed on an assertion in every run with the break and passed in every run without it. When one of
+  them passed in every run with the break, other breaks may have hidden it: the break gets one more run, alone, and is
+  not caught only when a test passed there too (red when that run is red, else not decided). Anything else is not
+  decided, and the line says why: run those breaks again, each alone.
+- A red break of a batch is red-run evidence for a check off the risk floor. Break a security, money or
+  data-integrity check one per run: in single mode, or in a batch of one break. A break that is caught only together
+  with another (redundant layers) can read as red in a batch.
 
 Exit codes with --batch: 0 = every break red, 1 and 2 as above, 3 = no evidence (--expect-ran, the report, the
-control test), 4 = at least one not caught, 5 = none of those, but some not decided.
+control test), 4 = at least one not caught (proved by a run that held it alone), 5 = none of those, but some not
+decided.
 """
 import argparse
 import base64
@@ -522,16 +526,20 @@ def _read_breaks(path):
 
 def _subsets(breaks):
     """(number of runs, the set of runs that hold each break). All the sets have one size, so none contains another: a
-    test that fails for one break cannot fail in exactly the runs of another."""
+    test that fails for one break cannot fail in exactly the runs of another. When that takes no fewer runs than there
+    are breaks, each run holds one break."""
     runs = 2
     while math.comb(runs, runs // 2) < breaks:
         runs += 1
+    if runs >= breaks:
+        return breaks, [frozenset([number]) for number in range(breaks)]
     sets = list(itertools.combinations(range(runs), runs // 2))
     return runs, [frozenset(sets[number * len(sets) // breaks]) for number in range(breaks)]
 
 
-def _plan(breaks, runs, subsets):
-    """[(file, original bytes, [its bytes in each run])], or Refused naming every break that does not apply."""
+def _plan(breaks, runs):
+    """[(file, original bytes, [its bytes in each run])], where `runs` holds the set of breaks (by number) of each run,
+    or Refused naming every break that does not apply."""
     targets, problems = {}, []
     for number, item in enumerate(breaks):
         info = os.stat(item["path"])  # one file under two spellings is one target
@@ -557,10 +565,10 @@ def _plan(breaks, runs, subsets):
                 problems.append("%s overlaps %s in %s; put them in separate batches."
                                 % (breaks[number]["id"], breaks[before]["id"], file))
         contents = []
-        for run in range(runs):
+        for holding in runs:
             pieces, end = [], 0
             for start, stop, number, replace in spans:
-                if run in subsets[number]:
+                if number in holding:
                     pieces += [text[end:start], replace]
                     end = stop
             contents.append(bom + "".join(pieces + [text[end:]]).encode("utf-8"))
@@ -620,13 +628,14 @@ def _find_case(cases, test):
     return None, "'%s' names %d tests in the report; %s" % (test, len(found), hint)
 
 
-def _judge_test(test, holding, runs, others):
-    """("passed", "failure" or "unknown", the reason) of one test of a break that is in the runs `holding`."""
-    found = [_find_case(cases, test) for cases in runs]
+def _judge_test(test, holding, without, runs, others):
+    """("passed", "failure" or "unknown", the reason) of one test of a break that is in the runs `holding` and not in
+    the runs `without`."""
+    found = {run: _find_case(runs[run], test) for run in sorted(holding | without)}
     own = [found[run][0] for run in sorted(holding)]
     if all(case and case[2] == "passed" for case in own):
         return "passed", "%s passed" % own[0][0]
-    missing = [why for case, why in found if case is None]
+    missing = [why for case, why in found.values() if case is None]
     if missing:
         return "unknown", missing[0]
     full = own[0][0]
@@ -638,7 +647,7 @@ def _judge_test(test, holding, runs, others):
                 "raised": " stopped on an exception, not on its own assertion: " + detail,
                 "load": " failed on code that does not load: " + detail}[state]
     failed = [case for case in own if case[2] == "failure"]
-    without = [case[2] for run, (case, _why) in enumerate(found) if run not in holding and case[2] != "passed"]
+    without = [found[run][0][2] for run in sorted(without) if found[run][0][2] != "passed"]
     if len(failed) == len(own) and not without:
         return "failure", "%s: %s" % (full, failed[0][3])
     if others:
@@ -650,13 +659,24 @@ def _judge_test(test, holding, runs, others):
                        "is flaky" % (full, len(failed), len(own)))
 
 
-def _judge(item, holding, runs, owners):
+def _owners(breaks, runs):
+    """{classname::name: {id of each break that names that test: True}}."""
+    owners = {}
+    for item in breaks:
+        for test in item["tests"]:
+            for case in itertools.chain.from_iterable(runs):
+                if test in case[:2]:
+                    owners.setdefault(case[0], {})[item["id"]] = True
+    return owners
+
+
+def _judge(item, holding, without, runs, owners):
     """(verdict, reasons) of one break; `owners` maps a test to the ids of the breaks that name it."""
     reasons = {"passed": [], "unknown": [], "failure": []}
     for test in item["tests"]:
         names = dict.fromkeys(case[0] for cases in runs for case in cases if test in case[:2])
         others = dict.fromkeys(other for full in names for other in owners[full] if other != item["id"])
-        outcome, reason = _judge_test(test, holding, runs, others)
+        outcome, reason = _judge_test(test, holding, without, runs, others)
         reasons[outcome].append(reason)
     if reasons["passed"]:
         return "NOT CAUGHT", reasons["passed"]
@@ -683,18 +703,24 @@ def _evidence(args, report, captured, exit_code):
     return cases
 
 
-def _report_batch(breaks, subsets, runs):
-    owners = {}
-    for item in breaks:
-        for test in item["tests"]:
-            for case in itertools.chain.from_iterable(runs):
-                if test in case[:2]:
-                    owners.setdefault(case[0], {})[item["id"]] = True
+def _to_rerun(breaks, subsets, runs):
+    """The breaks the pooled `runs` would call not caught although no run held them alone: other breaks may hide them."""
+    owners = _owners(breaks, runs)
+    shared = {run for run in range(len(runs)) if sum(run in holding for holding in subsets) > 1}
+    return [number for number, (item, holding) in enumerate(zip(breaks, subsets)) if holding <= shared
+            and _judge(item, holding, set(range(len(runs))) - holding, runs, owners)[0] == "NOT CAUGHT"]
+
+
+def _report_batch(breaks, subsets, runs, alone):
+    """Print each verdict; `alone` maps a break to the run after the pooled ones that held it alone."""
+    owners, pooled = _owners(breaks, runs), set(range(len(runs) - len(alone)))
     count = {"RED as expected": 0, "NOT CAUGHT": 0, "NOT DECIDED": 0}
-    for item, holding in zip(breaks, subsets):
-        verdict, reasons = _judge(item, holding, runs, owners)
+    for number, (item, holding) in enumerate(zip(breaks, subsets)):
+        own = {alone[number]} if number in alone else holding
+        verdict, reasons = _judge(item, own, pooled - holding, runs, owners)
         count[verdict] += 1
-        say("safe-edit: %s — %s: %s" % (verdict, item["id"], "; ".join(reasons)))
+        say("safe-edit: %s — %s%s: %s" % (verdict, item["id"], " (run alone)" if number in alone else "",
+                                         "; ".join(reasons)))
     unannounced = {}
     for full, _name, state, detail in itertools.chain.from_iterable(runs):
         if state not in ("passed", "skipped") and full not in owners:
@@ -713,12 +739,30 @@ def _main_batch(argv, claims):
         say("safe-edit: nothing else to restore for %s." % ", ".join(checked))
         return 0
     count, subsets = _subsets(len(breaks))
-    changes = _plan(breaks, count, subsets)
+    holds = [{number for number, holding in enumerate(subsets) if run in holding} for run in range(count)]
+    # After the pooled runs come the runs that hold one break alone; their contents are planned now, so that the
+    # backups name every content a killed run may leave.
+    changes = _plan(breaks, holds + [{number} for number in range(len(breaks))])
 
     shell = platform_shell()
     files = [file for file, _original, _contents in changes]
+    current = {file: original for file, original, _contents in changes}
     folder = tempfile.mkdtemp(prefix="safe-edit-junit-")
-    saved, runs = [], []
+    saved, runs, alone = [], [], {}
+
+    def run_once(content):
+        for file, _original, contents in changes:
+            if contents[content] != current[file]:
+                write_bytes(file, contents[content])
+                current[file] = contents[content]
+        report = os.path.join(folder, "junit-%d.xml" % (len(runs) + 1))
+        quoted = shlex.quote(report) if shell[0] == "sh" else "'%s'" % report.replace("'", "''")
+        exit_code, captured = _run_command(args.run.replace("{junit}", quoted), args.working_directory, shell)
+        for file, _original, contents in changes:
+            if read_bytes(file) != contents[content]:
+                raise RuntimeError("%s changed during run %d, so the runs prove nothing" % (file, len(runs) + 1))
+        runs.append(_evidence(args, report, captured, exit_code))
+
     try:
         try:
             for change in changes:  # every backup exists before the first file changes
@@ -726,21 +770,17 @@ def _main_batch(argv, claims):
                 saved.append(change)
             say("safe-edit: %d break(s) in %d file(s), %d runs of: %s" % (len(breaks), len(files), count, args.run))
             for run in range(count):
-                for file, original, contents in changes:
-                    if contents[run] != (contents[run - 1] if run else original):
-                        write_bytes(file, contents[run])
-                holds = sum(run in holding for holding in subsets)
-                say("safe-edit: run %d of %d, %d break%s" % (run + 1, count, holds, "" if holds == 1 else "s"))
-                report = os.path.join(folder, "junit-%d.xml" % (run + 1))
-                quoted = shlex.quote(report) if shell[0] == "sh" else "'%s'" % report.replace("'", "''")
-                exit_code, captured = _run_command(args.run.replace("{junit}", quoted), args.working_directory, shell)
-                for file, _original, contents in changes:
-                    if read_bytes(file) != contents[run]:
-                        raise RuntimeError("%s changed during run %d, so the runs prove nothing" % (file, run + 1))
-                runs.append(_evidence(args, report, captured, exit_code))
+                say("safe-edit: run %d of %d, %d break%s" % (run + 1, count, len(holds[run]),
+                                                             "" if len(holds[run]) == 1 else "s"))
+                run_once(run)
+            for number in _to_rerun(breaks, subsets, runs):
+                say("safe-edit: run %d, %s alone: it was not caught together with other breaks, which can hide it"
+                    % (len(runs) + 1, breaks[number]["id"]))
+                alone[number] = len(runs)
+                run_once(count + number)
         finally:
             _restore_run(saved, "safe-edit: restored %d file(s) (hash checked)." % len(saved))
-        return _report_batch(breaks, subsets, runs)
+        return _report_batch(breaks, subsets, runs, alone)
     except NoEvidence as exc:
         say("safe-edit: NO EVIDENCE — %s" % exc)
         return 3
