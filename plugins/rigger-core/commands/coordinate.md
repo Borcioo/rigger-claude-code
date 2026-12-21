@@ -146,6 +146,8 @@ one full gate runs on the machine at a time.
    ones once every part is merged. Then run the full gate (full suite, full e2e) once on the integration
    branch's head, and again only on a head that changed after it; collect every failure of the run into
    one fix part. No merge into the default branch and no release before that gate is green.
+   Where the integration branch is the default branch, each batch's pull request is final: run the full
+   gate on its head before it merges, instead of the check above.
 6. Ask the user only at a stop of the `plans-main.md` rule, with `stop:` set (clear it once they
    answer), in plain words, by what they get. When a side
    session's report names an approval it needs, put that question first in your reply, in the

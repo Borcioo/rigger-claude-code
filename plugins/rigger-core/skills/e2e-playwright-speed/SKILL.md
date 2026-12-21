@@ -54,14 +54,14 @@ Time almost never goes into the assertions. Look for:
 |---|---|---|
 | While working on a task | `e2e:changed` (`--only-changed=<base>`) | specs that import a changed file |
 | Before a part reports / per fix round | `e2e:quick` | parallel projects, one engine (chromium) |
-| Once per pull request, before a release | full suite, or shards | everything, every engine |
+| Once, on the final head of the pull request or plan | full suite, or shards | everything, every engine |
 
 Rules for agents and briefs:
 
 - **Every dispatch brief names its gate commands.**
 - A focused run that passes 15 minutes is stopped and reported, not waited on.
-- The full multi-engine suite runs once per checkpoint (a merge of finished work, or before a
-  release), started by the session that dispatches the agents, not by each agent.
+- The full multi-engine suite runs once, on the final head of the pull request or of the whole plan,
+  not at each merge of a part; the session that dispatches the agents starts it, not each agent.
 - **Pass `--workers` on every local Playwright command.** Running one serial spec also pulls in its
   dependencies: add `--no-deps`, or the whole parallel suite runs at the default workers.
 - **A changed-only selector must fail closed.** Playwright's `--only-changed` sees only files a spec

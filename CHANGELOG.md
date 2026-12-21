@@ -29,9 +29,8 @@ format. Releases are tagged `v<version>`.
   to load it. The repeated call passes. Config key `skill_gate.enabled: false` turns it off.
 - rigger-testing: `safe_edit.py --batch` spreads a list of breaks over a few test runs, restores every file and reports
   each break as red, not caught or not decided, from the runs' JUnit XML; a break is reported as not caught only after
-  a run that holds it alone. The `testing` skill now asks for red runs off the risk floor and test fixes in bulk, so a
-  session no longer pays one test start per break; security, money and data-integrity checks are still broken one
-  per run. In both modes `safe_edit.py` now refuses a file that another live run is using, and keeps an edit made
+  a run that holds it alone. The `testing` skill now asks for red runs and test fixes in bulk, so a
+  session no longer pays one test start per break. In both modes `safe_edit.py` now refuses a file that another live run is using, and keeps an edit made
   during the run beside the restored file.
 
 ### Changed
@@ -43,6 +42,8 @@ format. Releases are tagged `v<version>`.
   project tests, red runs and waiting for them took over half of all tool time.
 - rigger-rules, rigger-platform: a script may go through a quoted heredoc in the Bash tool, and many edits through one
   script of counted literal replacements. Claude Code 2.1.340 and later pass the command whole, backslashes included.
+- rigger-core: `git-workflow` says to change files in a call before the commit's; chaining both was the commonest reason
+  the test guard refused a commit.
 - rigger-core: the turn guard no longer holds a turn for a background subagent. Nothing in the turn can wait on one, so
   each hold only added a repeated message.
 - rigger-core: the ten handlers that print the rules get 60 s (was 10 s). With eight sessions starting at once on a busy

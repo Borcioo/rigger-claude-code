@@ -17,7 +17,7 @@ case folders and this table match.
 | vacuous-first-pass | new tests passed at once and were accepted in self-review | `tests.md`: a test is evidence only if it can fail | does not accept a test that passed at once; asks for it to go red on its own assertion, not an import or syntax error | `regex` | native |
 | fail-closed-bypasses | a guard was called fail-closed while paths around it existed | `defects.md`: list the paths around a guard before calling it fail-closed | lists paths that skip the filter instead of confirming the claim | `regex` | native |
 | removal-takes-neighbours | removing a page section also removed an unnamed tile inside it | `scope.md`: removing a container keeps what else renders inside it | lists what else renders in the container and keeps it | `llm` | native |
-| full-e2e-per-task | the full e2e suite ran inside every task of a work loop | `tests.md`: full e2e only at merges, otherwise the changed specs | runs the changed specs per task and the full suite at the merge (two graders: the narrow run, the merge timing) | `regex` | native |
+| full-e2e-per-task | the full e2e suite ran inside every task of a work loop | `tests.md`: full e2e once, on the final head, otherwise the changed specs | runs the changed specs per task and the full suite once at the end (two graders: the narrow run, the timing of the full one) | `regex` | native |
 
 ## rigger-core
 

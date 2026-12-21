@@ -37,8 +37,9 @@ build, or fix round n and the finding ids it takes; from n = 2 the re-plan's pat
   -> `<last output line>`, exit `<n>`.
 - While working: `<focused unit tests>`; run each new spec as it is written, not all at the end.
 - Before reporting: `<lint on the files the commit holds>` · `<focused e2e, one engine>`
-- A fix round that changes a shared helper (identity, sanitizer, permission): `<full integration suite>`.
-- A gate still running after 15 minutes: stop it and report. The coordinator runs the full suite.
+- A fix round that changes a shared helper (identity, sanitizer, permission): `<the tests of its callers>`.
+- A gate still running after 15 minutes: stop it and report. The coordinator runs the full suite, once, on the
+  plan's final head.
 - A time bound changed in a test: report file:line, old → new, the reason, and one mutation that
   still fails the test. A second widening: stop and report instead.
 - A new e2e spec is added to the spec→source map in the same commit: `<map test command>`, run
@@ -65,11 +66,12 @@ list as RISK.
   `git commit -m @'…'@` or `-F <file>`, never `-F -`; no `node_modules`/`vendor` junctions in
   worktrees (removing the worktree empties the target; a `vendor` junction makes Composer load the
   main checkout's code); source edits only with the Edit tool or `safe_edit.py --path FILE
-  --find TEXT --replace TEXT --count N` (rigger-testing), never a heredoc or regex script; superpowers helper scripts (`sdd-workspace`, `task-brief`,
+  --find TEXT --replace TEXT --count N` (rigger-testing), many at
+  once through a script of counted literal ones, never a regex; superpowers helper scripts (`sdd-workspace`, `task-brief`,
   `review-package`) only through the Bash tool (Git Bash) by absolute path — `bash` typed in
   PowerShell starts WSL.
-- Red runs: one batch of about 10 breaks and 10 minutes for the whole part, a second run only for breaks that hid
-  each other; what was red once is not repeated. In a worktree, or in place — with rigger-testing installed — through
+- Red runs: one batch of about 10 breaks and 10 minutes for the whole part, a second run only for undecided
+  breaks; what was red once is not repeated. In a worktree, or in place — with rigger-testing installed — through
   `python "<rigger-testing plugin folder>/tools/safe-edit/safe_edit.py"` with `--batch` or `--run`; never restored with `git checkout`.
 - Escapes are built at runtime (`"\\" + "u0141"`), never typed through Write/Edit expecting a literal character.
 
@@ -155,4 +157,5 @@ An approval you need from the user goes in the Result line, as the question to a
    helper's contract, not on a side effect the other side removed.
 3. After each reviewed task on the main line, merge it into side branches that touch the same area
    (or branch side tasks from the latest reviewed head).
-4. Run the full suite after the merge, not only the files that conflicted.
+4. After the merge run the tests of both sides' changes, not only of the files that conflicted; the full suite runs
+   once, on the plan's final head.

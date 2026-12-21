@@ -144,7 +144,8 @@ and a later replace on "`n" then silently matches nothing. Write with
 - **The Bash tool passes the command as written since Claude Code 2.1.340**: long commands arrive whole and `\\` stays
   `\\`, so a heredoc with a quoted delimiter (`<<'EOF'`) writes files and scripts safely. Older versions cut a
   command at about 7.8 KB and turn `\\` into `\`, and so may `bash.exe -c '…'` started from PowerShell: there
-  write the file with the Write tool and run it by path.
+  write the file with the Write tool and run it by path, as also when the shell guard still refuses the command (shellwise
+  up to 0.3.0 does not know the change).
 - A command that reads stdin with nothing piped in (`cat`, `python -`) hangs until the timeout. A
   timed-out background batch outlives its shell: find the leftover by PID before restarting.
 - **Never truncate a gate, test run or red run inside its own pipeline**: capture `$out = … 2>&1` or a file, then filter the variable.

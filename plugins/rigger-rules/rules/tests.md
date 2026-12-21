@@ -19,8 +19,8 @@
   per new test; style, copy and markup get neither: compare the real output with its reference. A
   brief or report names its floor.
 - **Red runs: about 10 breaks and 10 minutes per part in all,** in one `--batch`; a second only
-  for breaks that hid each other. Red once counts. A survivor on the floor gets a test; list what was
-  not broken, it never holds up the part.
+  for undecided breaks. Red once counts. A survivor callers rely on gets a test; list what was not
+  broken, it never holds up the part.
 - Tests check the requirement, never define it. Never special-case or hard-code to pass one;
   a test you believe is wrong is reported, not worked around. Never get to green by weakening a
   test: removing, loosening or skipping one needs a reason in the report, with the test-dir diff.

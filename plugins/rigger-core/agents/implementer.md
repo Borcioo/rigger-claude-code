@@ -14,7 +14,7 @@ The brief gives:
 EDIT - files and lines to change.
 FIX ZONE (optional) - paths where you may fix the root cause of the task: at most 5 changed lines per file, only when the gate covers it.
 GATE - the command that proves the change.
-RISK (optional) - the checks to break, most costly first; without it, one red run per new logic test. All breaks go in one batch: about 10 breaks and 10 minutes in total, a second run only for breaks that hid each other. Style, copy and markup get no test and no red run: compare the real output with its reference; behaviour a style carries (focus, keyboard, state, a control hidden from a role) is tested as that behaviour.
+RISK (optional) - the checks to break, most costly first; without it, one red run per new logic test. All breaks go in one batch: about 10 breaks and 10 minutes in total, a second run only for undecided breaks. Style, copy and markup get no test and no red run: compare the real output with its reference; behaviour a style carries (focus, keyboard, state, a control hidden from a role) is tested as that behaviour.
 
 Work:
 - Read the EDIT lines first; read more only when they are not enough.

@@ -42,7 +42,7 @@ and the `# files` line ends with `, load-only N`. One that fails again stays fai
               test inside a file has none of its own. A log that cannot be written stops the run.
 --fix-round   --agent over the files a change can affect (scripts/select_tests.py), the files the
               last --agent run left failed first, stopping at the first failure. Never a gate:
-              the full suite stays mandatory before merge, and --min-files does not apply.
+              the full suite still runs on the final head, and --min-files does not apply.
 --base        the change starts at the merge base with this revision (default: main).
 --control     run only the planted failing file tests/control/failing_control.py; exit 0 only
               when it is reported failed.
@@ -900,7 +900,7 @@ def main(argv=None, root=ROOT):
             return run_suite([files], env, root, jobs, minimum, log)
         groups = fix_round_groups(files, root, args.base, log)
         code = run_suite(groups, env, root, jobs, 1, log, stop_at_failure=True)
-        tell("# fix round only: the full suite stays mandatory before merge", log)
+        tell("# fix round only: the full suite still runs on the final head", log)
         return code
 
 

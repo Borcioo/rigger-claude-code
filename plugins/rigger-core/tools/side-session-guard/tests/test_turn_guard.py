@@ -146,6 +146,7 @@ class FilterTests(Base):
     def test_a_background_subagent_never_holds_the_turn(self):
         """Nothing in a turn can wait on an agent, and its notice starts the next turn; a shell task beside it is held."""
         agent = task("a21a4cf9bbd611542", kind="subagent", description="bg review", command=None)
+        self.output("a21a4cf9bbd611542")   # with a file a shell task would be held
         self.assertEqual(self.check([agent]), (None, None))
         self.output()
         self.assertHeld(self.check([agent, task()]), "b58ki4brf")
