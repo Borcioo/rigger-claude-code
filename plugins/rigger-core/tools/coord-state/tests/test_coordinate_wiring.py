@@ -260,19 +260,21 @@ class CoordinateWiring(unittest.TestCase):
             step = flat_step(number)
             with self.subTest(step=number):
                 self.assertNotRegex(step, r"[Aa] side session runs the full gate on its branch")
-                self.assertRegex(step, r"[Yy]ou gate each batch of parts once \(step 5\)")
+                self.assertRegex(step, r"[Tt]he full gate runs once, on the plan's final head \(step 5\)")
                 self.assertNotIn("once per merge point", step)
                 self.assertNotIn("at checkpoints", step)
         self.assertNotIn("full gate", flat_step(2))
-        self.assertIn("The orchestrator runs the full gate once per batch of parts", SKILL)
+        self.assertIn("The orchestrator runs the full gate once, in the background, on the plan's final head.",
+                      " ".join(SKILL.split()))
+        self.assertIn("No merge into the default branch and no release before that gate is green.", flat_step(5))
         self.assertNotIn("once per merge point", SKILL)
 
     def test_parts_merge_in_batches_through_one_pull_request(self):
         self.assert_all_in(("Parts ready together merge as one batch through one pull request",
                             "at most 4 parts", "a part on the risk floor merges alone",
                             "the body lists each part with its head sha",
-                            "merges only on a green batch gate, and the merged tree is verified against the gated one",
-                            "gate the batch without the part you suspect; red again, split it in half",
+                            "The batch merges only when that is green, and the merged tree is verified against the checked one",
+                            "check the batch without the part you suspect; red again, split it in half",
                             "the part found goes back with `move <part> started"), flat_step(5))
 
     def test_a_red_batch_spends_only_the_found_parts_fix_round(self):

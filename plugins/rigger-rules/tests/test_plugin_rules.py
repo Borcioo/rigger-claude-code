@@ -24,6 +24,8 @@ import assemble  # noqa: E402
 MATCHER = common.MATCHER
 SESSION_PARTS = 6
 SUBAGENT_PARTS = 4
+# A part that times out is lost without a word: 8 sessions starting at once on a busy 16-thread machine took 17 s.
+PART_TIMEOUT = 60
 PLATFORM = PLUGINS / "rigger-platform"
 SHELL_HEADING = "## Windows shell"
 SHELL_LINE = "**the PowerShell tool is the default shell**"
@@ -201,9 +203,9 @@ class WiringTests(HookRun):
         hooks = load_hooks("rigger-core")
         groups = [group for group in hooks["SessionStart"] if any("part.sh" in h["command"] for h in group["hooks"])]
         self.assertEqual(groups, [{"matcher": MATCHER, "hooks": [
-            {"type": "command", "command": part_command(i), "timeout": 10} for i in range(1, SESSION_PARTS + 1)]}])
+            {"type": "command", "command": part_command(i), "timeout": PART_TIMEOUT} for i in range(1, SESSION_PARTS + 1)]}])
         self.assertEqual(hooks["SubagentStart"], [{"hooks": [
-            {"type": "command", "command": part_command(i, True), "timeout": 10}
+            {"type": "command", "command": part_command(i, True), "timeout": PART_TIMEOUT}
             for i in range(1, SUBAGENT_PARTS + 1)]}])
 
     def test_core_groups_stay_independent(self):
@@ -534,10 +536,11 @@ class PlansRuleTests(unittest.TestCase):
         self.assertIn("Task 1 of a plan builds the cheap machine checks later tasks rely on", text)
         self.assertIn("expected values of low-risk tests", text)
 
-    def test_the_full_suite_runs_once_per_pull_request(self):
+    def test_the_full_suite_runs_once_on_the_final_head(self):
         text = self.flat("tests.md")
         self.assertIn("After each change, run only the fast checks", text)
-        self.assertIn("The full suite, full e2e and the gate run once per pull request, on its head.", text)
+        self.assertIn("A plan's part, its review and its merge run no more. The full suite, full e2e and the gate run "
+                      "once, on the final head of the pull request or of the whole plan.", text)
         self.assertNotIn("shared infrastructure", text)
 
     def test_presentational_changes_get_no_test_and_no_red_run(self):

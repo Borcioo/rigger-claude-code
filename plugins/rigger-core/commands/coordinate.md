@@ -73,7 +73,7 @@ one full gate runs on the machine at a time.
    reach (the session loads the testing skill the Skill triggers table names and runs only those while
    it works; before it reports, a side session runs the project's incremental gate where one exists
    and its affected tests, lint and types where that refuses or none exists, never the full gate;
-   you gate each batch of parts once (step 5)), the model it runs on (passed as `model` to `start_session`: the skill's model rule covers
+   the full gate runs once, on the plan's final head (step 5)), the model it runs on (passed as `model` to `start_session`: the skill's model rule covers
    sessions too, and a session without it inherits the strongest model), the parts it hands to a
    cheaper worker when its tasks mix risk, and that the session ends each turn with no ask and none
    while its own background run is going: it waits inside the turn and ends with a result or a
@@ -101,9 +101,9 @@ one full gate runs on the machine at a time.
    clean, the exit lines and counts of its own checks, and, when it ran an incremental gate, that gate's tree
    id matching that head (in Rigger `gate.py --verify <its status.txt>`; elsewhere compute
    `git rev-parse <checked sha>^{tree}` yourself and compare it with the tree id its gate printed);
-   plus a focused run of the one or two tests that carry the task's main risk. You gate each batch
-   of parts once (step 5), never per branch: where
-   the project has a gate lock, your run blocks every building session. Run it on a detached
+   plus a focused run of the one or two tests that carry the task's main risk. The full gate
+   runs once, on the plan's final head (step 5), never per branch or merge: where
+   the project has a gate lock, your run blocks every building session. Run your own checks on a detached
    snapshot of the pushed commit (fetch first), never in a side session's worktree, where its edits change the
    tree mid-run: the project's snapshot option where it has one (`--snapshot <ref>`), else
    `git worktree add --detach <git-ignored folder inside the repository, not the OS temp folder> <sha>`, removed afterwards, on a failure too. Answer questions; after a
@@ -130,9 +130,11 @@ one full gate runs on the machine at a time.
    instruction) in quotes (`"…"`, `“…”` or `„…”`; `--evidence` goes in single quotes, so a straight `"…"` survives the shell).
    Parts ready together merge as one batch through one pull request: at most 4 parts, and a part on
    the risk floor merges alone. The pull request is a candidate branch holding the parts' merges and
-   your `CHANGELOG.md` lines; the body lists each part with its head sha. Gate the batch's head once
-   (step 4's snapshot): the batch merges only on a green batch gate, and the merged tree is verified
-   against the gated one (`--verify`, elsewhere a tree-id compare). On a red batch, gate the batch
+   your `CHANGELOG.md` lines; the body lists each part with its head sha. Check the batch's head once
+   (step 4's snapshot) with the project's incremental gate, else with the tests, lint and types of what
+   the batch changed; install dependencies there only when a lock file changed. The batch merges only when
+   that is green, and the merged tree is verified against the checked one (`--verify`, elsewhere a
+   tree-id compare). On a red batch, check the batch
    without the part you suspect; red again, split it in half; the part found goes back with
    `move <part> started --evidence '<failing check>'`. That move is the found part's fix round; a
    part past it restarts only with `--replan`. Parts left out while you split stay `reviewed` and
@@ -141,7 +143,9 @@ one full gate runs on the machine at a time.
    builder session stays until the review of its part has no finding for it or its fix is verified
    and merged, and the review session until its re-review; list each under `## Side sessions kept`
    with that reason. A standby session stays there as `standby` until it gets a part; close the unused
-   ones once every part is merged.
+   ones once every part is merged. Then run the full gate (full suite, full e2e) once on the integration
+   branch's head, and again only on a head that changed after it; collect every failure of the run into
+   one fix part. No merge into the default branch and no release before that gate is green.
 6. Ask the user only at a stop of the `plans-main.md` rule, with `stop:` set (clear it once they
    answer), in plain words, by what they get. When a side
    session's report names an approval it needs, put that question first in your reply, in the

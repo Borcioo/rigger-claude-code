@@ -455,6 +455,19 @@ RULES_WORDING = [
     (HEAD_VERIFY_MAIN,
      b'- **Fix the environment at its source.**',
      b'- After the hands-on check of a visible change in the real app, send me a screenshot and one short\n  question ("is this what you want?"), inside a plan in the final summary.\n- **Fix the environment at its source.**'),
+    # test budget, one full gate per plan, scripted edits
+    (HEAD_TESTS,
+     b'- After each change, run only the fast checks: the tests covering what you touched and its direct\n  callers, the changed e2e specs, lint and types. The full suite, full e2e and the gate run once\n  per pull request, on its head. Say which tests ran and why. Lint every file the commit holds,\n  never a hand-picked list.\n',
+     b"- After each change, run only the fast checks: the tests covering what you touched and its direct\n  callers, the changed e2e specs, lint and types. A plan's part, its review and its merge run no\n  more. The full suite, full e2e and the gate run once, on the final head of the pull request or of\n  the whole plan. Fix all failures of a run, then rerun. Say which tests ran and why. Lint\n  every file the commit holds, never a hand-picked list.\n"),
+    (HEAD_TESTS,
+     b"- Rigor follows risk. The risk floor is a check that enforces security, money or data integrity\n  (capability, ownership, validation guarding storage, visibility, sanitiser, lock, amount), a\n  data migration, a schema change, a public API or data contract, concurrency, an action users\n  cannot undo, and the paths and symbols under the project CLAUDE.md's `## Risk floor`; anyone\n  raises a change to it, nobody lowers it. There a security, money or data check is broken once\n  per branch, table row, stage and wiring, other checks once per branch up to 5, the rest listed;\n  a surviving mutant nothing relies on gets no test but is listed with why. Everything else gets\n  one test per behaviour a user would notice and one red run per new test; style, copy and markup\n  get neither: compare the real output with its reference. A brief or report names its floor.\n",
+     b"- Rigor follows risk. The risk floor is a check that enforces security, money or data integrity\n  (capability, ownership, validation guarding storage, visibility, sanitiser, lock, amount), a\n  data migration, a schema change, a public API or data contract, concurrency, an action users\n  cannot undo, and the paths and symbols under the project CLAUDE.md's `## Risk floor`; anyone\n  raises a change to it, nobody lowers it. There also break the checks themselves, security, money\n  and data first. Everything else gets one test per behaviour a user would notice and one red run\n  per new test; style, copy and markup get neither: compare the real output with its reference. A\n  brief or report names its floor.\n- **Red runs: about 10 breaks and 10 minutes per part in all,** in one `--batch`; a second only\n  for breaks that hid each other. Red once counts. A survivor on the floor gets a test; list what was\n  not broken, it never holds up the part.\n"),
+    (HEAD_DEFECTS,
+     b', never a heredoc or regex script.\n',
+     b', many at once\n  through a script of counted literal ones, never a regex.\n'),
+    (HEAD_DEFECTS,
+     b'- A script over ~10 lines, or one with nested quotes, goes through the Write tool into a scratch\n  folder outside the repo and runs by path, both calls\n  in one message; a heredoc saves nothing and breaks on quoting.\n',
+     b''),
 ]
 
 

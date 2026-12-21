@@ -16,8 +16,8 @@ change on the risk floor also gets a second fresh reviewer after the first revie
 agent is checked after 20 minutes.
 
 Words used below. **Risk** is the mark a brief gives its change, `full` (on the tests rule's risk floor) or
-`low`; a full change gets a red run per new guard
-(the guard's code mutated once, the failing test shown) and a fresh reviewer. A **gate** is the project's full check command. A **merge point** is a
+`low`; a full change gets red runs of its
+guards within the tests rule's budget (one batch, about 10 breaks and 10 minutes) and a fresh reviewer. A **gate** is the project's full check command. A **merge point** is a
 merge of finished work into the integration branch (the branch parts merge into before the default
 branch). A **phase** is a group of plan tasks that merge together; its **backlog** holds the Minor
 findings fixed once at the phase's end.
@@ -199,8 +199,7 @@ failure on the stronger model goes to the user with the diagnosis.
 - The orchestrator records each finding's outcome in the state file under `## Findings`, one line
   each: `<finding> · <severity> · <outcome>`, the outcome being fixed, disputed, intentional or
   pre-existing-deferred.
-- The orchestrator runs the full gate once per batch of parts at a merge point (at most 4 parts, a
-  part on the risk floor alone; `/rigger-core:coordinate` step 5), in the background, not after
-  every agent.
+- A merge point runs only the checks of what it merges (`/rigger-core:coordinate` step 5). The
+  orchestrator runs the full gate once, in the background, on the plan's final head.
 - Update the visible task list when each subagent returns and say how many tasks remain: the user
   follows progress there.

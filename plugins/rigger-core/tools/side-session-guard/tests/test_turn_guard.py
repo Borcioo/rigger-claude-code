@@ -143,33 +143,12 @@ class FilterTests(Base):
         self.output("bq2")
         self.assertHeld(self.check([task(kind="monitor"), task("bq2")]), "bq2")
 
-    def test_running_subagent_blocks_without_a_poll(self):
-        """A subagent's output file never gets a trailer, so it is held at once, file or not."""
-        clock = Clock()
-        reason, note = self.check([task("a21a4cf9bbd611542", kind="subagent", description="bg review", command=None)],
-                                  clock=clock)
-        self.assertHeld((reason, note), "a21a4cf9bbd611542")
-        self.assertEqual(clock.now, 0.0)
-        self.assertEqual(reason, 'turn-guard: agent a21a4cf9bbd611542 ("bg review") runs in the background. If its '
-                         'result belongs in this turn, dispatch such agents in the foreground (several Agent calls in '
-                         'one message run in parallel). Now end the turn stating that only agent a21a4cf9bbd611542 is '
-                         'pending; its notice wakes you.')
-        self.assertAllowed(self.check([task("a21a4cf9bbd611542", kind="subagent", status="completed")]))
-
-    def test_a_subagent_is_held_once(self):
-        """Nothing in the turn can wait on an agent: the next Stop, in this turn or a later one, allows."""
-        agent = task("a21a4cf9bbd611542", kind="subagent", command=None)
-        self.assertHeld(self.check([agent]), "a21a4cf9bbd611542")
-        reason, note = self.check([agent], stop_hook_active=True)
-        self.assertIsNone(reason)
-        self.assertIn("still runs after 1 hold;", note)
-        self.assertEqual(self.check([agent], prompt_id="prompt-2"), (None, None))
-
-    def test_a_subagent_skips_the_poll_of_a_shell_task_too(self):
+    def test_a_background_subagent_never_holds_the_turn(self):
+        """Nothing in a turn can wait on an agent, and its notice starts the next turn; a shell task beside it is held."""
+        agent = task("a21a4cf9bbd611542", kind="subagent", description="bg review", command=None)
+        self.assertEqual(self.check([agent]), (None, None))
         self.output()
-        clock = Clock()
-        self.assertHeld(self.check([task(), task("a21a4cf9bbd611542", kind="subagent")], clock=clock))
-        self.assertLess(clock.now, turn_guard.POLL_STEP + 0.01)
+        self.assertHeld(self.check([agent, task()]), "b58ki4brf")
 
     def test_coordinator_session_is_not_held(self):
         self.output()

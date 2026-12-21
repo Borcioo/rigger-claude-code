@@ -2,14 +2,13 @@
 own background work still runs, so a session waits inside its turn instead of ending it on "waiting".
 
 The Stop event's `background_tasks` lists the session's live tasks; a task stopped with TaskStop, finished or
-failed is gone from it. Held: an entry with `status: running` of type `shell` (any command) or `subagent`. A
-`monitor` is not held: it is a watcher that outlives turns by design (events, expiry, re-arm), and holding it
-would only loop. A running shell task is waited for up to POLL_BOUND seconds (its output file gains an
-`[exited with code N]` or `[killed]` trailer when it ends); a subagent's output file never gets one, so a
-running subagent blocks at once and no shell task is polled with it. A task still running blocks the turn
+failed is gone from it. Held: an entry with `status: running` of type `shell` (any command). A `subagent` is
+not held: nothing in a turn can wait on one, and its notice starts the next turn anyway. A `monitor` is not
+held: it is a watcher that outlives turns by design (events, expiry, re-arm), and holding it would only loop. A running shell task is waited for up to POLL_BOUND seconds (its output file gains an
+`[exited with code N]` or `[killed]` trailer when it ends). A task still running blocks the turn
 with a one-line reason naming the task and how to wait for it. Never held: a `claude -p` run
 (`CLAUDE_CODE_ENTRYPOINT=sdk-cli`, which waits for its tasks itself), a session whose state file says
-`coordinator: true`, a task already blocked CAP (shell) or SUBAGENT_CAP times (the next Stop allows with one line), a turn
+`coordinator: true`, a task already blocked CAP times (the next Stop allows with one line), a turn
 (`prompt_id`) already blocked TURN_CAP times, a Stop chain already blocked once when the event has no
 `prompt_id`, and every session when config `turn_guard.enabled` is false (levels 2-4).
 
@@ -38,7 +37,6 @@ import time
 PREFIX = "turn-guard:"
 COUNT_SUFFIX = ".turn-guard.json"
 CAP = 2                 # blocks per shell task id
-SUBAGENT_CAP = 1        # blocks per subagent: nothing in the turn can wait on one
 TURN_CAP = 2            # blocks per turn (prompt_id), across its tasks
 POLL_BOUND = 4.0        # seconds one Stop waits for a shell task to end
 POLL_STEP = 0.25
@@ -50,26 +48,25 @@ LINE_MAX = 4 << 20      # bytes of one transcript line held in memory; a longer 
 MAIL_HEAD = chr(0x2500) * 4 + " From:"   # how an Orca worker's mail opens
 TRAILER = re.compile(r"\[(?:exited with code -?\d+|killed)\]")
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
-HELD_TYPES = ("shell", "subagent")
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSEMBLE = os.path.join(os.path.dirname(HERE), "assemble")
 CORE_ROOT = os.path.dirname(os.path.dirname(HERE))
 
 
 def running_tasks(event):
-    """(id, type, description) of each running shell task (with a command) and running subagent."""
+    """(id, description) of each running shell task with a command."""
     tasks = event.get("background_tasks")
     found = []
     for item in tasks if isinstance(tasks, list) else []:
-        if not isinstance(item, dict) or item.get("type") not in HELD_TYPES or item.get("status") != "running":
+        if not isinstance(item, dict) or item.get("type") != "shell" or item.get("status") != "running":
             continue
         task_id = item.get("id")
         if not (isinstance(task_id, str) and TASK_ID.fullmatch(task_id)):
             continue
-        if item["type"] == "shell" and not isinstance(item.get("command"), str):
+        if not isinstance(item.get("command"), str):
             continue
         description = item.get("description")
-        found.append((task_id, item["type"], description if isinstance(description, str) else ""))
+        found.append((task_id, description if isinstance(description, str) else ""))
     return found
 
 
@@ -209,10 +206,6 @@ def one_line(text):
     return text if len(text) <= DESCRIPTION_MAX else text[:DESCRIPTION_MAX - 3] + "..."
 
 
-def cap(kind):
-    return SUBAGENT_CAP if kind == "subagent" else CAP
-
-
 def wait_command(path, steps=WAIT_STEPS):
     """A bounded foreground Bash command that returns when the output file gains its trailer: forward slashes
     and double quotes, so Git Bash keeps a Windows path; 5 s steps, since the app refuses a long sleep; counted
@@ -221,13 +214,7 @@ def wait_command(path, steps=WAIT_STEPS):
             "do sleep 5; i=$((i+1)); done'" % (path.replace("\\", "/"), steps))
 
 
-def block_reason(task_id, kind, description, path, count):
-    if kind == "subagent":
-        # Nothing in a turn can wait on an agent (no file signal, long sleeps refused): one block, then the turn ends.
-        return ('%s agent %s ("%s") runs in the background. If its result belongs in this turn, dispatch such '
-                'agents in the foreground (several Agent calls in one message run in parallel). Now end the turn '
-                'stating that only agent %s is pending; its notice wakes you.'
-                % (PREFIX, task_id, one_line(description), task_id))
+def block_reason(task_id, description, path, count):
     return ('%s background task %s ("%s") is still running. Wait with one bounded foreground Bash call: %s; '
             'then continue, and end the turn only with a result or a question. If it is meant to outlive the '
             'turn (a server, a watcher), say so and end the turn. Block %d of %d.'
@@ -285,35 +272,34 @@ def check(event, state, coordinator, environ, config_dir, clock=time.monotonic, 
     turn_blocks = turn["blocks"] if prompt is not None and turn.get("prompt") == prompt else 0
     note = None
     open_tasks = []
-    for task_id, kind, description in tasks:
-        if counts.get(task_id, 0) < cap(kind):
-            open_tasks.append((task_id, kind, description))
-        elif counts[task_id] == cap(kind) and note is None and _save_counts(
-                count_path, dict(counts, **{task_id: cap(kind) + 1}), turn):
-            counts[task_id] = cap(kind) + 1
-            note = ('%s background task %s ("%s") still runs after %d hold%s; the turn ends without it.'
-                    % (PREFIX, task_id, one_line(description), cap(kind), "" if cap(kind) == 1 else "s"))
+    for task_id, description in tasks:
+        if counts.get(task_id, 0) < CAP:
+            open_tasks.append((task_id, description))
+        elif counts[task_id] == CAP and note is None and _save_counts(
+                count_path, dict(counts, **{task_id: CAP + 1}), turn):
+            counts[task_id] = CAP + 1
+            note = ('%s background task %s ("%s") still runs after %d holds; the turn ends without it.'
+                    % (PREFIX, task_id, one_line(description), CAP))
     if not open_tasks:
         return None, note
     if prompt is None and event.get("stop_hook_active") is True:
         return None, note   # no turn to count in: one hold per Stop chain
     if turn_blocks >= TURN_CAP:
         return None, note or ('%s %d holds this turn; it ends with background task %s ("%s") still running.'
-                              % (PREFIX, TURN_CAP, open_tasks[0][0], one_line(open_tasks[0][2])))
+                              % (PREFIX, TURN_CAP, open_tasks[0][0], one_line(open_tasks[0][1])))
     project = environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd")
     if not isinstance(project, str) or not enabled(config_dir, project, environ):
         return None, note
     if person_started(event, environ, clock):
         return None, note
     paths = {}
-    for task_id, kind, _ in open_tasks:
-        path = output_file(session_id, task_id, environ) if kind == "shell" else None
+    for task_id, _ in open_tasks:
+        path = output_file(session_id, task_id, environ)
         if path is not None:
             paths[task_id] = path
-    agents = any(kind == "subagent" for _, kind, _ in open_tasks)
-    still = poll(paths, bound=0.0 if agents else POLL_BOUND, clock=clock, sleep=sleep)
-    for task_id, kind, description in open_tasks:
-        if kind == "subagent" or task_id in still:
+    still = poll(paths, clock=clock, sleep=sleep)
+    for task_id, description in open_tasks:
+        if task_id in still:
             count = counts.get(task_id, 0) + 1
             held_turn = {"prompt": prompt, "blocks": turn_blocks + 1} if prompt is not None else {}
             if not _save_counts(count_path, dict(counts, **{task_id: count}), held_turn) \
@@ -321,5 +307,5 @@ def check(event, state, coordinator, environ, config_dir, clock=time.monotonic, 
                 return None, ("%s background task %s (\"%s\") still runs, but its block count cannot be written "
                               "(%s); the turn ends without holding again."
                               % (PREFIX, task_id, one_line(description), count_path))
-            return block_reason(task_id, kind, description, paths.get(task_id), count), note
+            return block_reason(task_id, description, paths[task_id], count), note
     return None, note

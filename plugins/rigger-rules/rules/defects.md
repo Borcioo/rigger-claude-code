@@ -33,11 +33,9 @@
 - **Every await inside a time budget has its own bound;** its test stubs a never-settling promise.
 - **Text encoding is explicit:** a script that writes a file passes UTF-8, never the platform
   default; match text in Unicode mode. Source edits go through the Edit tool or
-  `safe_edit.py --path FILE --find TEXT --replace TEXT --count N` (literal, counted; needs rigger-testing), never a heredoc or regex script.
+  `safe_edit.py --path FILE --find TEXT --replace TEXT --count N` (literal, counted; needs rigger-testing), many at once
+  through a script of counted literal ones, never a regex.
   Decode a file from someone else or an e-mail strictly as UTF-8 and check for "?" where
   letters belong before use. Never write a `\uXXXX` escape through the Write/Edit tool
   expecting a literal — build it at runtime or match the decoded text — and make every scripted
   replacement state its expected hit count and fail on a mismatch.
-- A script over ~10 lines, or one with nested quotes, goes through the Write tool into a scratch
-  folder outside the repo and runs by path, both calls
-  in one message; a heredoc saves nothing and breaks on quoting.
