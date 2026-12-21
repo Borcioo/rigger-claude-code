@@ -102,7 +102,7 @@ one full gate runs on the machine at a time.
    id matching that head (in Rigger `gate.py --verify <its status.txt>`; elsewhere compute
    `git rev-parse <checked sha>^{tree}` yourself and compare it with the tree id its gate printed);
    plus a focused run of the one or two tests that carry the task's main risk. The full gate
-   runs once, on the plan's final head (step 5, which names the one exception), never per branch or merge: where
+   runs once, on the plan's final head (step 5), never per branch or merge (step 5 names the one exception): where
    the project has a gate lock, your run blocks every building session. Run your own checks on a detached
    snapshot of the pushed commit (fetch first), never in a side session's worktree, where its edits change the
    tree mid-run: the project's snapshot option where it has one (`--snapshot <ref>`), else
