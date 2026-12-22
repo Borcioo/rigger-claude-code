@@ -35,6 +35,9 @@ format. Releases are tagged `v<version>`.
 
 ### Changed
 
+- rigger-shellwise: the pinned shellwise is 0.3.1 (was 0.3.0). Under Claude Code 2.1.340 or later it no longer refuses
+  a Bash command for its double backslashes, or as too long for Git Bash; older versions keep both checks. A script of
+  over 100 lines or 8,000 characters in one command is still sent to a file.
 - rigger-rules, rigger-core, rigger-testing, rigger-review: red runs have a budget, about 10 breaks and 10 minutes per
   part in one `safe_edit.py --batch`, on the risk floor too; what was red once is not repeated, and the report lists
   what was not broken instead of holding up the part. The full suite and gate run once, on the final head of the pull
@@ -49,7 +52,6 @@ format. Releases are tagged `v<version>`.
 - rigger-core: the ten handlers that print the rules get 60 s (was 10 s). With eight sessions starting at once on a busy
   machine most parts timed out and the sessions ran without those rules.
 - rigger-core: `token-audit` prices Opus 5.6, Sonnet 5.6 and Fable 5.2, and corrects the Sonnet 5.5 cache-read price.
-
 - License: Rigger is now MIT-licensed (was GPL-3.0-or-later). The vendored upstream WordPress
   skills in rigger-wp keep their GPL-2.0-or-later licence.
 

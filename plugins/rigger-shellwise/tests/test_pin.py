@@ -7,29 +7,29 @@ from pathlib import Path
 PLUGIN = Path(__file__).resolve().parent.parent
 PIN = PLUGIN / "pin.json"
 
-VERSION = "0.3.0"
-# target -> (asset name, SHA-256); the lines of the v0.3.0 release's SHA256SUMS. Linux takes the static musl
+VERSION = "0.3.1"
+# target -> (asset name, SHA-256); the lines of the v0.3.1 release's SHA256SUMS. Linux takes the static musl
 # build, which needs no glibc of a given version.
 TABLE = {
     "x86_64-pc-windows-msvc": (
-        "shellwise-v0.3.0-x86_64-pc-windows-msvc.zip",
-        "694fe098a216e7a82f30db205964a26e358ac2350f32fdda86dd2312e0377e13",
+        "shellwise-v0.3.1-x86_64-pc-windows-msvc.zip",
+        "96a4289af8ee0a20b6f82c371960ab9801f825871eef5bc2c76cff06d62dd3aa",
     ),
     "x86_64-unknown-linux-musl": (
-        "shellwise-v0.3.0-x86_64-unknown-linux-musl.tar.gz",
-        "0e6a22b310bed8a923c68d461e068fc74fc7750c50df0421320a1a848f44bc2a",
+        "shellwise-v0.3.1-x86_64-unknown-linux-musl.tar.gz",
+        "7e9fea1b7b9967b645f71e2d6f0fc1eba855c8d4edb1074b4afacf67285a6bbb",
     ),
     "aarch64-unknown-linux-musl": (
-        "shellwise-v0.3.0-aarch64-unknown-linux-musl.tar.gz",
-        "b187322c2a37244350a27f3fe1c36d3d9a828623252d5023cd53e1bf44d49360",
+        "shellwise-v0.3.1-aarch64-unknown-linux-musl.tar.gz",
+        "65c6c6740a710e0fe9b0c2a5c4ddbfa89d8ef7f8e570cfe881fd0fe5d707eb02",
     ),
     "aarch64-apple-darwin": (
-        "shellwise-v0.3.0-aarch64-apple-darwin.tar.gz",
-        "2cbd8f413ce7613a70148fae2bde49429ffbd2f46066c24dc4a1489c01c680f9",
+        "shellwise-v0.3.1-aarch64-apple-darwin.tar.gz",
+        "f6f681a7b43a9da6bc4fbafce288ac2fb6ba8d9b1e85253c507282d3699ebe73",
     ),
     "x86_64-apple-darwin": (
-        "shellwise-v0.3.0-x86_64-apple-darwin.tar.gz",
-        "d7141e53eace09d7742fd60387dae473ee72b013c1f48ad7942fbfc39e6bcfa0",
+        "shellwise-v0.3.1-x86_64-apple-darwin.tar.gz",
+        "e526e8df5d9a0dc7d6823bcf20a2693d1797e668f4b891b4d30db7743af16294",
     ),
 }
 
