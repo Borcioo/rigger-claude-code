@@ -36,7 +36,8 @@ format. Releases are tagged `v<version>`.
 ### Changed
 
 - rigger-shellwise: the pinned shellwise is 0.3.1 (was 0.3.0). Under Claude Code 2.1.340 or later it no longer refuses
-  a Bash command for its double backslashes or its length; older versions keep both checks.
+  a Bash command for its double backslashes, or as too long for Git Bash; older versions keep both checks. A script of
+  over 100 lines or 8,000 characters in one command is still sent to a file.
 - rigger-rules, rigger-core, rigger-testing, rigger-review: red runs have a budget, about 10 breaks and 10 minutes per
   part in one `safe_edit.py --batch`, on the risk floor too; what was red once is not repeated, and the report lists
   what was not broken instead of holding up the part. The full suite and gate run once, on the final head of the pull
