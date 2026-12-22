@@ -2,6 +2,7 @@
 
 python -I test_context_guard.py
 """
+import io
 import json
 import os
 import shutil
@@ -59,7 +60,7 @@ def lost_part_rows(folder):
     config = os.path.join(folder, "lost")
     state = os.path.join(config, "rigger", "state")
     os.makedirs(state)
-    env = base_env(CLAUDE_CONFIG_DIR=config)
+    env = base_env(CLAUDE_CONFIG_DIR=config, CLAUDE_PROJECT_DIR="/the/project")
 
     def mark(part, text, age):
         path = os.path.join(state, "%s.part-%d" % (sid, part))
@@ -75,7 +76,7 @@ def lost_part_rows(folder):
     check("lost parts: the two that never printed are named, not the one that may still run",
           "part 2, 4 of 6 did not load" in said, True)
     check("lost parts: the command that prints one",
-          ("printf '%s' '{\"source\": \"compact\", \"session_id\": \"" + sid + "\"}' | sh '" + PART_SH + "' N") in said, True)
+          ("printf '%s' '{\"source\": \"compact\", \"session_id\": \"" + sid + "\", \"cwd\": \"/the/project\"}' | sh '" + PART_SH + "' N") in said, True)
     check("lost parts: said once", full_reminder(under, session_id=sid, env=env), None)
     mark(5, "waiting\n", 90)
     both = full_reminder(over, session_id=sid, env=env) or ""
@@ -87,6 +88,26 @@ def lost_part_rows(folder):
         found = [h["timeout"] for g in json.load(fh)["hooks"]["SessionStart"] for h in g["hooks"] if "part.sh" in h["command"]]
     sys.path.insert(0, os.path.dirname(SCRIPT))
     import context_guard
+    mark(1, "waiting\n", 90)
+    event = json.dumps({"hook_event_name": "UserPromptSubmit", "transcript_path": over, "session_id": sid})
+    kept = (sys.stdin, context_guard.say, os.environ.get("CLAUDE_CONFIG_DIR"))
+
+    def stopped(texts):
+        raise KeyboardInterrupt
+
+    try:
+        sys.stdin = io.TextIOWrapper(io.BytesIO(event.encode("utf-8")))
+        context_guard.say, os.environ["CLAUDE_CONFIG_DIR"] = stopped, config
+        context_guard.main([])
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sys.stdin, context_guard.say = kept[:2]
+        os.environ.pop("CLAUDE_CONFIG_DIR")
+        if kept[2] is not None:
+            os.environ["CLAUDE_CONFIG_DIR"] = kept[2]
+    check("lost parts: a hook stopped before it printed says it at the next prompt",
+          "part 1 of 6" in (full_reminder(under, session_id=sid, env=env) or ""), True)
     check("lost parts: the numbers of hooks.json", found, [context_guard.PART_TIMEOUT] * context_guard.PARTS)
 
 

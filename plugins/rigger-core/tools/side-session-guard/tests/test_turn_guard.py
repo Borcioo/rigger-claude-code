@@ -288,6 +288,12 @@ class CapTests(Base):
         self.output("bq2")
         self.assertHeld(self.check([task(), task("bq2")], prompt_id="prompt-3"), "bq2")
 
+    def test_another_turn_within_the_minute_is_held(self):
+        """It never saw the first hold, so it declared nothing."""
+        self.output()
+        self.assertHeld(self.check([task()]))
+        self.assertHeld(self.check([task()], after=1, prompt_id="prompt-2"))
+
     def test_a_turn_that_waited_is_held_again(self):
         self.output()
         self.assertHeld(self.check([task()]))
@@ -297,7 +303,8 @@ class CapTests(Base):
         self.output()
         for held in ({}, {"b58ki4brf": self.moment + 9_000}, {"b58ki4brf": "soon"}, {"b58ki4brf": True}, []):
             with self.subTest(held=held):
-                self.write(self.counts, json.dumps({"format": 1, "blocks": {"b58ki4brf": 1}, "held": held}))
+                self.write(self.counts, json.dumps({"format": 1, "blocks": {"b58ki4brf": 1}, "held": held,
+                                                    "turn": {"prompt": "prompt-9", "blocks": 1}}))
                 self.assertHeld(self.check([task()], after=1, prompt_id="prompt-9"))
 
     def test_a_turn_holds_at_most_twice_across_its_tasks(self):

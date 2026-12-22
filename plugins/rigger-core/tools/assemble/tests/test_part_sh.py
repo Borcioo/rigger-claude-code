@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -210,6 +211,14 @@ class MarkTests(Base):
                 out = proc.stdout.read()
                 self.assertEqual((proc.wait(60), bool(out), self.marks()[part]), (0, prints, ""))
 
+    def test_a_part_that_named_its_failure_or_found_no_python_leaves_an_empty_mark(self):
+        for body in ("raise SystemExit(1)\n", "print('rigger: Python 3.9+ not found; x')\n"):
+            with self.subTest(body=body):
+                (self.core / "tools" / "assemble" / "assemble.py").write_text(body)
+                proc = self.start("2")
+                proc.stdout.read()
+                self.assertEqual((proc.wait(60), self.marks()), (0, {"2": ""}))
+
     def test_a_killed_part_leaves_its_mark(self):
         (self.core / "tools" / "assemble" / "assemble.py").write_text("import time\ntime.sleep(4)\nprint('late')\n")
         proc = self.start("3")
@@ -246,12 +255,21 @@ class MarkTests(Base):
     def test_the_command_a_prompt_names_prints_the_part(self):
         sys.path.insert(0, str(CORE / "tools" / "context-guard"))
         import context_guard
-        command = context_guard.lost_text([1], self.SID).split("what it prints: ", 1)[1]
+        core = self.tmp / "O'Brien's plugins" / "core"
+        shutil.copytree(str(self.core), str(core))
+        project = self.tmp / "it's a project"
+        (project / ".claude").mkdir(parents=True)
+        (project / ".claude" / "rigger.json").write_text("not json")   # the assembler names a config it cannot read
+        with unittest.mock.patch.object(context_guard, "PART_SH", str(core / "tools" / "assemble" / "part.sh")):
+            command = context_guard.lost_text([1], self.SID, str(project)).split("what it prints: ", 1)[1]
         self.assertTrue(command.endswith("' N"))
+        script = self.tmp / "command.sh"
+        script.write_bytes((command[:-1] + "1\n").encode())
         env = dict(self.env(), CLAUDE_CODE_SESSION_ID=self.SID)
         env.pop("CLAUDE_PLUGIN_ROOT")
-        run = subprocess.run([SH, "-c", command[:-1] + "1"], env=env, stdout=subprocess.PIPE, cwd=str(self.tmp), timeout=60)
-        self.assertEqual((run.returncode, b"## State file for long sessions" in run.stdout), (0, True))
+        run = subprocess.run([SH, posix(script)], env=env, stdout=subprocess.PIPE, cwd=str(self.tmp), timeout=60)
+        self.assertEqual((run.returncode, b"keep a state file" in run.stdout), (0, True))
+        self.assertIn(b"rigger.json", run.stdout)
 
 
 if __name__ == "__main__":
