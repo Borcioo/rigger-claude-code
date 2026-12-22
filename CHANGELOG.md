@@ -35,6 +35,10 @@ format. Releases are tagged `v<version>`.
 
 ### Changed
 
+- rigger-core: a rule part whose hook the host stopped at its timeout is no longer lost in silence: at the next prompt
+  the session is told which parts are missing and how to load them.
+- rigger-core: the turn guard does not hold a turn again for the same background task within 60 s of the first hold. In
+  21 days 79 of 100 second holds came within 30 s with no step between: the turn had already said the task outlives it.
 - rigger-shellwise: the pinned shellwise is 0.3.1 (was 0.3.0). Under Claude Code 2.1.340 or later it no longer refuses
   a Bash command for its double backslashes, or as too long for Git Bash; older versions keep both checks. A script of
   over 100 lines or 8,000 characters in one command is still sent to a file.

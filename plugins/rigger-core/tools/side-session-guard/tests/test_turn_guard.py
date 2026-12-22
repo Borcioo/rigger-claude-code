@@ -81,6 +81,7 @@ class Base(unittest.TestCase):
         os.makedirs(self.project)
         self.transcript = os.path.join(self.root, "t.jsonl")
         self.write(self.transcript, '{"type":"user","message":{"role":"user","content":"hi"}}\n')
+        self.moment = 1_000_000.0
         self.environ = {"TEMP": self.temp, "TMP": self.temp, "TMPDIR": self.temp,
                         "CLAUDE_CODE_ENTRYPOINT": "claude-desktop", "CLAUDE_PROJECT_DIR": self.project}
 
@@ -103,10 +104,13 @@ class Base(unittest.TestCase):
         event.update(extra)
         return event
 
-    def check(self, tasks, coordinator=False, environ=None, clock=None, **extra):
+    def check(self, tasks, coordinator=False, environ=None, clock=None, after=600, **extra):
+        """One Stop, `after` seconds past the previous one: long enough to have waited, unless a test says less."""
         clock = clock or Clock()
+        self.moment += after
         return turn_guard.check(self.event(tasks, **extra), self.state, coordinator,
-                                dict(self.environ, **(environ or {})), self.config, clock=clock, sleep=clock.sleep)
+                                dict(self.environ, **(environ or {})), self.config, clock=clock, sleep=clock.sleep,
+                                now=lambda: self.moment)
 
     def assertHeld(self, result, task_id="b58ki4brf"):
         reason, _ = result
@@ -274,6 +278,41 @@ class CapTests(Base):
         self.assertNotIn("\n", note)
         self.assertEqual(self.check([task()], prompt_id="prompt-4"), (None, None))
         self.assertHeld(self.check([task(), task("bq2")], prompt_id="prompt-5"), "bq2")
+
+    def test_a_turn_that_ends_again_at_once_is_not_held_again(self):
+        """It said the task outlives it instead of waiting: no second hold and no note, in later turns too."""
+        self.output()
+        self.assertHeld(self.check([task()]))
+        self.assertEqual(self.check([task()], after=turn_guard.DECLARED - 1, stop_hook_active=True), (None, None))
+        self.assertEqual(self.check([task()], prompt_id="prompt-2"), (None, None))
+        self.output("bq2")
+        self.assertHeld(self.check([task(), task("bq2")], prompt_id="prompt-3"), "bq2")
+
+    def test_another_turn_within_the_minute_is_held(self):
+        """It never saw the first hold, so it declared nothing."""
+        self.output()
+        self.assertHeld(self.check([task()]))
+        self.assertHeld(self.check([task()], after=1, prompt_id="prompt-2"))
+
+    def test_a_turn_declares_only_the_task_it_was_held_for(self):
+        self.output()
+        self.output("bq2")
+        self.assertHeld(self.check([task()]))
+        self.assertHeld(self.check([task("bq2"), task()], after=5, prompt_id="prompt-2"), "bq2")
+        self.assertHeld(self.check([task("bq2"), task()], after=5, prompt_id="prompt-2"))
+
+    def test_a_turn_that_waited_is_held_again(self):
+        self.output()
+        self.assertHeld(self.check([task()]))
+        self.assertHeld(self.check([task()], after=turn_guard.DECLARED, stop_hook_active=True))
+
+    def test_a_hold_with_no_time_or_a_later_one_is_not_read_as_declared(self):
+        self.output()
+        for held in ({}, {"b58ki4brf": self.moment + 9_000}, {"b58ki4brf": "soon"}, {"b58ki4brf": True}, []):
+            with self.subTest(held=held):
+                self.write(self.counts, json.dumps({"format": 1, "blocks": {"b58ki4brf": 1}, "held": held,
+                                                    "turn": {"prompt": "prompt-9", "blocks": 1}}))
+                self.assertHeld(self.check([task()], after=1, prompt_id="prompt-9"))
 
     def test_a_turn_holds_at_most_twice_across_its_tasks(self):
         self.output()

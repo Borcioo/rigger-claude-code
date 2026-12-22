@@ -6,7 +6,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -39,7 +41,7 @@ def wrapped(line):
     return json.loads(line.decode("utf-8"))["hookSpecificOutput"]["additionalContext"]
 
 
-class PartShTests(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(SH, "no POSIX sh found (Windows needs Git for Windows)")
         self.tmp = Path(tempfile.mkdtemp(prefix="part-sh-"))
@@ -82,6 +84,8 @@ class PartShTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout
 
+
+class PartShTests(Base):
     def test_no_python_prints_visible_line(self):
         for candidate in ("/opt/homebrew/bin/python3", "/usr/local/bin/python3"):
             if os.name != "nt" and os.path.exists(candidate):
@@ -181,6 +185,91 @@ class PartShTests(unittest.TestCase):
         done = subprocess.run([SH, "part.sh", "1"], input=self.stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               env=self.env(), cwd=str(self.core / "tools" / "assemble"), timeout=60)
         self.assertEqual((done.returncode, done.stdout), (0, control), done.stderr)
+
+
+class MarkTests(Base):
+    """The mark that tells a part that printed from one the host killed."""
+    SID = "5d0c7b62-1f7e-4c55-8a55-2f6f3f0f9a01"
+
+    def start(self, *args, source="startup", sid=SID, before=()):
+        env = dict(self.env(), CLAUDE_CODE_SESSION_ID=sid)
+        proc = subprocess.Popen([SH, *before, posix(self.core / "tools" / "assemble" / "part.sh"), *args], env=env,
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=str(self.tmp))
+        proc.stdin.write(json.dumps({"cwd": str(self.tmp), "source": source, "session_id": sid,
+                                     "agent_type": "general-purpose"}).encode())
+        proc.stdin.close()
+        self.addCleanup(proc.stdout.close)
+        return proc
+
+    def marks(self):
+        return {p.name.rsplit("-", 1)[1]: p.read_text() for p in self.config.rglob("*.part-*")}
+
+    def test_a_part_that_printed_or_had_nothing_to_print_leaves_an_empty_mark(self):
+        for part, source, prints in (("1", "startup", True), ("2", "resume", False)):
+            with self.subTest(part=part):
+                proc = self.start(part, source=source)
+                out = proc.stdout.read()
+                self.assertEqual((proc.wait(60), bool(out), self.marks()[part]), (0, prints, ""))
+
+    def test_a_part_that_named_its_failure_or_found_no_python_leaves_an_empty_mark(self):
+        for body in ("raise SystemExit(1)\n", "print('rigger: Python 3.9+ not found; x')\n"):
+            with self.subTest(body=body):
+                (self.core / "tools" / "assemble" / "assemble.py").write_text(body)
+                proc = self.start("2")
+                proc.stdout.read()
+                self.assertEqual((proc.wait(60), self.marks()), (0, {"2": ""}))
+
+    def test_a_killed_part_leaves_its_mark(self):
+        (self.core / "tools" / "assemble" / "assemble.py").write_text("import time\ntime.sleep(4)\nprint('late')\n")
+        proc = self.start("3")
+        limit = time.monotonic() + 30
+        while self.marks().get("3") != "waiting\n" and time.monotonic() < limit:
+            time.sleep(0.05)
+        proc.kill()
+        proc.wait(30)
+        time.sleep(5)   # past the assembler's end: nothing may clear the mark after the kill
+        self.assertEqual(self.marks(), {"3": "waiting\n"})
+
+    def test_a_part_whose_reader_is_gone_keeps_its_mark(self):
+        """The host stopped listening at the timeout, but the script lives on and prints into nothing."""
+        (self.core / "tools" / "assemble" / "assemble.py").write_text("import time\ntime.sleep(2)\nprint('late')\n")
+        # SIGPIPE ignored, as a host may leave it: the print fails instead of ending the script.
+        proc = self.start("3", before=("-c", "trap '' PIPE; exec sh $0 $1"))
+        proc.stdout.close()
+        proc.wait(60)
+        self.assertEqual(self.marks(), {"3": "waiting\n"})
+
+    def test_a_subagent_part_and_an_unusable_session_id_leave_no_mark(self):
+        for args, sid in ((("1", "--subagent"), self.SID), (("1",), "../x"), (("1",), "")):
+            with self.subTest(args=args, sid=sid):
+                proc = self.start(*args, sid=sid)
+                self.assertTrue(proc.stdout.read())
+                self.assertEqual((proc.wait(60), self.marks()), (0, {}))
+
+    def test_a_mark_that_cannot_be_written_changes_nothing(self):
+        (self.config / "rigger").write_text("a file where the folder belongs")
+        proc = self.start("1")
+        self.assertTrue(proc.stdout.read())
+        self.assertEqual(proc.wait(60), 0)
+
+    def test_the_command_a_prompt_names_prints_the_part(self):
+        sys.path.insert(0, str(CORE / "tools" / "context-guard"))
+        import context_guard
+        core = self.tmp / "O'Brien's plugins" / "core"
+        shutil.copytree(str(self.core), str(core))
+        project = self.tmp / "it's a project"
+        (project / ".claude").mkdir(parents=True)
+        (project / ".claude" / "rigger.json").write_text("not json")   # the assembler names a config it cannot read
+        with unittest.mock.patch.object(context_guard, "PART_SH", str(core / "tools" / "assemble" / "part.sh")):
+            command = context_guard.lost_text([1], self.SID, str(project)).split("what it prints: ", 1)[1]
+        self.assertTrue(command.endswith("' N"))
+        script = self.tmp / "command.sh"
+        script.write_bytes((command[:-1] + "1\n").encode())
+        env = dict(self.env(), CLAUDE_CODE_SESSION_ID=self.SID)
+        env.pop("CLAUDE_PLUGIN_ROOT")
+        run = subprocess.run([SH, posix(script)], env=env, stdout=subprocess.PIPE, cwd=str(self.tmp), timeout=60)
+        self.assertEqual((run.returncode, b"keep a state file" in run.stdout), (0, True))
+        self.assertIn(b"rigger.json", run.stdout)
 
 
 if __name__ == "__main__":

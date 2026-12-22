@@ -8,7 +8,9 @@ held: it is a watcher that outlives turns by design (events, expiry, re-arm), an
 `[exited with code N]` or `[killed]` trailer when it ends). A task still running blocks the turn
 with a one-line reason naming the task and how to wait for it. Never held: a `claude -p` run
 (`CLAUDE_CODE_ENTRYPOINT=sdk-cli`, which waits for its tasks itself), a session whose state file says
-`coordinator: true`, a task already blocked CAP times (the next Stop allows with one line), a turn
+`coordinator: true`, a task already blocked CAP times (the next Stop allows with one line), a task whose
+hold in this same turn was under DECLARED seconds ago (it ended again at once instead of waiting, so the task is meant to
+outlive it; never held again), a turn
 (`prompt_id`) already blocked TURN_CAP times, a Stop chain already blocked once when the event has no
 `prompt_id`, and every session when config `turn_guard.enabled` is false (levels 2-4).
 
@@ -37,6 +39,7 @@ import time
 PREFIX = "turn-guard:"
 COUNT_SUFFIX = ".turn-guard.json"
 CAP = 2                 # blocks per shell task id
+DECLARED = 60           # a Stop within this many seconds of the task's hold: the turn did not wait, it ends
 TURN_CAP = 2            # blocks per turn (prompt_id), across its tasks
 POLL_BOUND = 4.0        # seconds one Stop waits for a shell task to end
 POLL_STEP = 0.25
@@ -222,12 +225,12 @@ def block_reason(task_id, description, path, count):
 
 
 def _load_counts(path):
-    """({task id: blocks}, {"prompt": id, "blocks": n} of the last held turn, or {})."""
+    """({task id: blocks}, {"prompt": id, "blocks": n} of the last held turn, or {}, {task id: time of the last hold})."""
     try:
         with open(path, "rb") as fh:
             data = json.loads(fh.read().decode("utf-8"))
     except (OSError, ValueError):   # rewritten whole by the next block
-        return {}, {}
+        return {}, {}, {}
     blocks = data.get("blocks") if isinstance(data, dict) else None
     turn = data.get("turn") if isinstance(data, dict) else None
     counts = {key: value for key, value in blocks.items()
@@ -235,13 +238,16 @@ def _load_counts(path):
         if isinstance(blocks, dict) else {}
     valid_turn = isinstance(turn, dict) and isinstance(turn.get("prompt"), str) \
         and isinstance(turn.get("blocks"), int) and not isinstance(turn.get("blocks"), bool)
-    return counts, (turn if valid_turn else {})
+    held = data.get("held") if isinstance(data, dict) else None
+    times = {key: value for key, value in held.items()
+             if isinstance(value, (int, float)) and not isinstance(value, bool)} if isinstance(held, dict) else {}
+    return counts, (turn if valid_turn else {}), times
 
 
-def _save_counts(path, counts, turn):
+def _save_counts(path, counts, turn, times):
     """Write the counts atomically; False when they could not be written."""
     temporary = "%s.%d" % (path, os.getpid())
-    data = {"format": 1, "blocks": counts}
+    data = {"format": 1, "blocks": counts, "held": times}
     if turn:
         data["turn"] = turn
     try:
@@ -258,7 +264,7 @@ def _save_counts(path, counts, turn):
         return False
 
 
-def check(event, state, coordinator, environ, config_dir, clock=time.monotonic, sleep=time.sleep):
+def check(event, state, coordinator, environ, config_dir, clock=time.monotonic, sleep=time.sleep, now=time.time):
     """(block reason or None, note or None) for a Stop event; `state` is the session's state file path."""
     if event.get("hook_event_name") != "Stop" or environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli" or coordinator:
         return None, None
@@ -267,16 +273,20 @@ def check(event, state, coordinator, environ, config_dir, clock=time.monotonic, 
     if not tasks or not isinstance(session_id, str) or not state.endswith(".md"):
         return None, None
     count_path = state[:-len(".md")] + COUNT_SUFFIX
-    counts, turn = _load_counts(count_path)
+    counts, turn, times = _load_counts(count_path)
+    moment = now()
     prompt = event.get("prompt_id") if isinstance(event.get("prompt_id"), str) else None
     turn_blocks = turn["blocks"] if prompt is not None and turn.get("prompt") == prompt else 0
     note = None
     open_tasks = []
     for task_id, description in tasks:
-        if counts.get(task_id, 0) < CAP:
+        if turn_blocks and 0 < counts.get(task_id, 0) < CAP and 0 <= moment - times.get(task_id, float("-inf")) < DECLARED \
+                and _save_counts(count_path, dict(counts, **{task_id: CAP + 1}), turn, times):
+            counts[task_id] = CAP + 1   # declared: never held again, and nothing to say about it
+        elif counts.get(task_id, 0) < CAP:
             open_tasks.append((task_id, description))
         elif counts[task_id] == CAP and note is None and _save_counts(
-                count_path, dict(counts, **{task_id: CAP + 1}), turn):
+                count_path, dict(counts, **{task_id: CAP + 1}), turn, times):
             counts[task_id] = CAP + 1
             note = ('%s background task %s ("%s") still runs after %d holds; the turn ends without it.'
                     % (PREFIX, task_id, one_line(description), CAP))
@@ -302,7 +312,8 @@ def check(event, state, coordinator, environ, config_dir, clock=time.monotonic, 
         if task_id in still:
             count = counts.get(task_id, 0) + 1
             held_turn = {"prompt": prompt, "blocks": turn_blocks + 1} if prompt is not None else {}
-            if not _save_counts(count_path, dict(counts, **{task_id: count}), held_turn) \
+            if not _save_counts(count_path, dict(counts, **{task_id: count}), held_turn,
+                                {task_id: moment}) \
                     and event.get("stop_hook_active") is True:
                 return None, ("%s background task %s (\"%s\") still runs, but its block count cannot be written "
                               "(%s); the turn ends without holding again."

@@ -9,6 +9,11 @@ or no usable session id, prints on every prompt over the threshold. Below the th
 nothing and resets an existing record. Any other error prints nothing: it is a reminder, not a guard.
 First, when this session's state file is missing and archived, it is restored (state.py restore_on_miss).
 
+It also reports, once, the rule parts of this session that never printed: part.sh leaves the mark
+`<config dir>/rigger/state/<session_id>.part-<N>` non-empty when the host killed it at its timeout. A mark
+younger than about that timeout may belong to a part still running and is left for a later prompt. The marks are
+emptied after the print, so a prompt hook killed before it reports them again.
+
 Also the shared transcript reader, state-file path and record for compact_guard.py.
 
 Usage: python -I -S context_guard.py [--threshold TOKENS] [--step TOKENS] [--every-from TOKENS]
@@ -24,6 +29,9 @@ DEFAULT_THRESHOLD = 200_000
 DEFAULT_STEP = 100_000
 DEFAULT_EVERY_FROM = 400_000
 RECORD_SUFFIX = ".context-guard.json"
+PARTS = 6                 # the session's part handlers in hooks.json
+PART_TIMEOUT = 60         # their timeout there, in seconds
+PART_SLACK = 10           # it starts before the shell that writes the mark does
 STATE_TOOL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "state")
 CHUNK = 1 << 20          # bytes read per step, from the end of the transcript
 MAX_SCAN = 16 << 20      # stop looking after this many bytes
@@ -32,6 +40,10 @@ FALLBACK_NAME = "<CLAUDE_CODE_SESSION_ID>.md"
 REMINDER = ("Context is at {k}k tokens. Keep this session's state file {path} current: rewrite it at the next "
             "task boundary with safe_to_compact: true, and keep working; compaction runs automatically at a "
             "safe point and the file is re-injected afterwards.")
+PART_SH = os.path.join(os.path.dirname(STATE_TOOL), "assemble", "part.sh")
+LOST_PARTS = ("Rigger rules part {parts} of {count} did not load: the hook was stopped before it printed. Before other "
+              "work load {each} with the Bash tool, one call per part (N = {parts}), and follow what it prints: "
+              "printf '%s' {event} | sh {script} N")
 
 
 def config_root():
@@ -142,6 +154,56 @@ def restore_archived(session_id):
         pass
 
 
+def mark_path(session_id, part):
+    return os.path.join(config_root(), "rigger", "state", "%s.part-%d" % (session_id, part))
+
+
+def lost_parts(session_id, now):
+    """The numbers of the rule parts whose mark still says they never printed."""
+    lost = []
+    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
+        return lost
+    for part in range(1, PARTS + 1):
+        try:
+            info = os.stat(mark_path(session_id, part))
+        except OSError:   # no mark
+            continue
+        if info.st_size and now - info.st_mtime >= PART_TIMEOUT - PART_SLACK:
+            lost.append(part)
+    return lost
+
+
+def forget_parts(session_id, parts):
+    """Empty the marks of the parts just reported; one that cannot be emptied is reported again."""
+    for part in parts:
+        try:
+            with open(mark_path(session_id, part), "w"):
+                pass
+        except OSError:
+            continue
+
+
+def shell_quote(text):
+    return "'" + text.replace("'", "'\\''") + "'"
+
+
+def lost_text(parts, session_id, project=None):
+    """`project` goes along: part 1 lost before it wrote the snapshot is resolved again, with the project's config."""
+    event = {"source": "compact", "session_id": session_id}
+    if isinstance(project, str) and project:
+        event["cwd"] = project.replace("\\", "/") if os.name == "nt" else project
+    return LOST_PARTS.format(parts=", ".join(map(str, parts)), count=PARTS, each="it" if len(parts) == 1 else "them",
+                             event=shell_quote(json.dumps(event)),
+                             script=shell_quote(PART_SH.replace("\\", "/") if os.name == "nt" else PART_SH))
+
+
+def say(texts):
+    if texts:
+        sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                                            "additionalContext": "\n".join(texts)}}))
+        sys.stdout.flush()
+
+
 def band_of(tokens, threshold, step):
     """0 below the threshold, else 1 + the number of whole steps above it."""
     return 0 if tokens < threshold else 1 + (tokens - threshold) // step
@@ -204,35 +266,46 @@ def main(argv):
     step = _option(argv, "--step", DEFAULT_STEP)
     every_from = _option(argv, "--every-from", DEFAULT_EVERY_FROM)
     event = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
-    if isinstance(event, dict):
-        restore_archived(event.get("session_id"))
-    path = event.get("transcript_path") if isinstance(event, dict) else None
-    if not isinstance(path, str) or not path:
+    if not isinstance(event, dict):
         return 0
+    restore_archived(event.get("session_id"))
+    lost = lost_parts(event.get("session_id"), time.time())
+    project = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd")
+    texts = [lost_text(lost, event["session_id"], project)] if lost else []
+    try:
+        reminder, save = remind(event, threshold, step, every_from)
+    except Exception:   # an unreadable transcript never costs the line about the lost rules
+        reminder, save = None, None
+    say(texts + ([reminder] if reminder else []))
+    forget_parts(event.get("session_id"), lost)   # after the print: a hook killed before it reports them again
+    if save:
+        write_record(*save)
+    return 0
+
+
+def remind(event, threshold, step, every_from):
+    """(the reminder or None, the write_record arguments to save after printing or None)."""
+    path = event.get("transcript_path")
+    if not isinstance(path, str) or not path:
+        return None, None
     tokens = last_context(path)
     if tokens is None:
-        return 0
+        return None, None
     record = record_path(default_state_dir(), event.get("session_id"))
     stored = read_record(record) if record else (0, False)
     if tokens < threshold:
-        if record and os.path.lexists(record) and stored != (0, False):
-            write_record(record, 0, False)
-        return 0
+        reset = record and os.path.lexists(record) and stored != (0, False)
+        return None, ((record, 0, False) if reset else None)
     band, (stored_band, blocked) = band_of(tokens, threshold, step), stored
     if tokens >= every_from or blocked:
         after = (max(band, stored_band), blocked)
     elif band != stored_band:   # a lower band: the context shrank without PostCompact, a fresh start
         after = (band, blocked)
     else:
-        return 0   # this band was announced and compaction is not waiting
+        return None, None   # this band was announced and compaction is not waiting
     state = state_path(default_state_dir(), event.get("session_id")) or fallback_state_path()
     text = REMINDER.format(k=tokens // 1000, path=state)
-    sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
-                                                        "additionalContext": text}}))
-    sys.stdout.flush()
-    if record and after != stored:
-        write_record(record, *after)
-    return 0
+    return text, ((record,) + after if record and after != stored else None)
 
 
 if __name__ == "__main__":
