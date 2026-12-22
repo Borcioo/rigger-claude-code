@@ -64,7 +64,7 @@ every session start, clear and compaction prints `rigger: slot <path> is empty: 
 | Event | What runs |
 |---|---|
 | SessionStart (startup, clear, compact), SubagentStart | the rules of every Rigger plugin, through 6 and 4 part handlers (`tools/assemble/part.sh`; "Rules assembly" below); the state-file rule goes to the main session only. On `startup`, `harness_start` warns about hooks that run twice (in both `settings.json` and a plugin) and about `## ` sections of your user `CLAUDE.md` that an enabled plugin already injects |
-| UserPromptSubmit, PreCompact, PostCompact, SessionStart (compact) | the context guard: reminds a long session to keep its state file and holds automatic compaction until the state file says `safe_to_compact: true`, then puts the file back after compaction (`tools/context-guard/INSTALL.md`) |
+| UserPromptSubmit, PreCompact, PostCompact, SessionStart (compact) | the context guard: reminds a long session to keep its state file and holds automatic compaction until the state file says `safe_to_compact: true`, then puts the file back after compaction (`tools/context-guard/INSTALL.md`). At a prompt it also names, once, each rule part whose handler was stopped before it printed, with the command that prints it |
 | PostToolUse (Write, Edit of `.claude/environments.json`) | `tools/env-check` returns the reason the rigger-panel Environments pane would refuse the file |
 | SessionStart (startup, clear, compact, resume) | `tools/state/state.py hook`: on startup archives idle sessions' state files and rotates logs, on resume gives the session its files back, and names stale work items (a merged PR, a branch that is gone) |
 | Stop | the turn guard (`tools/side-session-guard/turn_guard.py`, run first by the Stop handler): holds a turn a person did not start while the session's own background shell task runs; see "Turn guard" below |
@@ -78,7 +78,8 @@ When a session tries to end its turn while a background `shell` task (any comman
 inside the turn with one bounded foreground wait, then end the turn with a result or a question. A shell task is
 first waited for up to 4 s, and the block gives a bounded Bash wait on its output file. A task stopped with TaskStop is not held, and neither is a
 background subagent (nothing in the turn can wait on one; its notice starts the next turn) or a `Monitor`, which
-outlives turns by design. At most 2 blocks per task and 2 per turn; the counts are
+outlives turns by design. At most 2 blocks per task and 2 per turn. A turn that stops again within 60 s of a hold did not
+wait: the task is taken as meant to outlive it and is not held again. The counts are
 `<config dir>/state/<session id>.turn-guard.json`, and the folder is made when missing. An error inside the check
 allows the stop and writes one line to the debug log. When the count cannot be written, the first Stop of a chain is held and the chained
 one is allowed with a one-line note. Never held: a `claude -p` run, a session whose state file says

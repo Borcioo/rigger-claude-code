@@ -640,13 +640,13 @@ class SnapshotTests(Base):
         self.layout.rules_module()
         state = self.layout.config / "rigger" / "state"
         old, recent = state / "old.resolved.json", state / "recent.resolved.json"
-        for path, days in ((old, 15), (recent, 13)):
+        old_mark, recent_mark = state / "old.part-3", state / "recent.part-3"
+        for path, days in ((old, 15), (recent, 13), (old_mark, 15), (recent_mark, 13)):
             write(path, "{}")
             stamp = time.time() - days * 86400
             os.utime(str(path), (stamp, stamp))
         self.layout.part(1, stdin=self.layout.hook_input(session_id="s3", source="startup"))
-        self.assertFalse(old.exists())
-        self.assertTrue(recent.exists())
+        self.assertEqual([p.exists() for p in (old, recent, old_mark, recent_mark)], [False, True, False, True])
 
     def test_gates_hold_the_skills_the_table_shows(self):
         # rows keep every entry; gates drop a plugin that is not enabled and an empty slot, as the table does.
