@@ -1,6 +1,6 @@
 """Pick the test files a change can affect, for `run_tests.py --fix-round`.
 
-The full suite stays mandatory before merge. The change is everything between the merge base with REV (default: main) and the working tree,
+The full suite still runs on the final head. The change is everything between the merge base with REV (default: main) and the working tree,
 untracked files included. A test file is affected when a changed file is reachable from it through
 Python imports or a file name in its text, followed transitively. tests/test_repo.py always runs,
 because it reads every tracked file. A changed file no test reaches means the full suite, unless it

@@ -37,8 +37,9 @@ build, or fix round n and the finding ids it takes; from n = 2 the re-plan's pat
   -> `<last output line>`, exit `<n>`.
 - While working: `<focused unit tests>`; run each new spec as it is written, not all at the end.
 - Before reporting: `<lint on the files the commit holds>` · `<focused e2e, one engine>`
-- A fix round that changes a shared helper (identity, sanitizer, permission): `<full integration suite>`.
-- A gate still running after 15 minutes: stop it and report. The coordinator runs the full suite.
+- A fix round that changes a shared helper (identity, sanitizer, permission): `<the tests of its callers>`.
+- A gate still running after 15 minutes: stop it and report. The coordinator runs the full suite, once, on the
+  plan's final head.
 - A time bound changed in a test: report file:line, old → new, the reason, and one mutation that
   still fails the test. A second widening: stop and report instead.
 - A new e2e spec is added to the spec→source map in the same commit: `<map test command>`, run
@@ -52,9 +53,9 @@ only within the limit above and report a run you had to wait for.
 **Skills:** `<skill name>` per skill the task needs, with the step it covers; the `worker` and
 `reviewer` slots' agents load them themselves, the `implementer` slot's agent gets none.
 **Browser:** which one, or none. **Risk:** low / full (full = on the tests rule's risk floor). With full, list the
-checks that get a mutation per branch, table row, stage and wiring (`<capability and ownership rules, validation, visibility, ...>`)
-and the other floor checks, capped at 5 (`<migrations, project floor paths>`); the rest of the change is low. For
-the `implementer` slot's agent, pass both groups as RISK.
+checks to break, most costly first (`<capability and ownership rules, validation, visibility, amounts>`, then
+`<migrations, project floor paths>`); the rest of the change is low. For the `implementer` slot's agent, pass the
+list as RISK.
 
 **Pitfalls**
 - Project: `<project CLAUDE.md, Pitfalls section>`: paste it only when the reader does not load
@@ -65,11 +66,13 @@ the `implementer` slot's agent, pass both groups as RISK.
   `git commit -m @'…'@` or `-F <file>`, never `-F -`; no `node_modules`/`vendor` junctions in
   worktrees (removing the worktree empties the target; a `vendor` junction makes Composer load the
   main checkout's code); source edits only with the Edit tool or `safe_edit.py --path FILE
-  --find TEXT --replace TEXT --count N` (rigger-testing), never a heredoc or regex script; superpowers helper scripts (`sdd-workspace`, `task-brief`,
+  --find TEXT --replace TEXT --count N` (rigger-testing), many at
+  once through a script of counted literal ones, never a regex; superpowers helper scripts (`sdd-workspace`, `task-brief`,
   `review-package`) only through the Bash tool (Git Bash) by absolute path — `bash` typed in
   PowerShell starts WSL.
-- Red runs: in a worktree, or in place — with rigger-testing installed — through
-  `python "<rigger-testing plugin folder>/tools/safe-edit/safe_edit.py"` with `--run`; never restored with `git checkout`.
+- Red runs: one batch of about 10 breaks and 10 minutes for the whole part, a second run only for undecided
+  breaks; what was red once is not repeated. In a worktree, or in place — with rigger-testing installed — through
+  `python "<rigger-testing plugin folder>/tools/safe-edit/safe_edit.py"` with `--batch` or `--run`; never restored with `git checkout`.
 - Escapes are built at runtime (`"\\" + "u0141"`), never typed through Write/Edit expecting a literal character.
 
 **Design:** `<board path>` the task reproduces, or n/a; the review compares the built screen with
@@ -97,8 +100,8 @@ An approval you need from the user goes in the Result line, as the question to a
    the exit code; plus the duration.
 4. **Red runs:** for every new guard or test the brief lists as full — the command, the guarded
    code removed (on a copy or worktree), the assertion that failed, and proof the mutation
-   executed (a log or counter), plus, for capped checks, each unmutated or surviving branch with why nothing relies on
-   it; for the rest, one line per test: test id → mutation → failing assertion line.
+   executed (the batch's verdict lines do both); for the rest, one line per test: test id → mutation → failing
+   assertion line. Then `not broken:` with each listed check the budget left out and each survivor nothing relies on.
 5. **ROOT CAUSE:** `file:line - what changed` for each FIX ZONE edit, or "none".
 6. **Raw evidence** for every bug or cause claimed: the console line, raw response, log entry or
    measured value, read where it happened — not a paraphrase.
@@ -118,7 +121,7 @@ An approval you need from the user goes in the Result line, as the question to a
 - [ ] Each **Done when** item is listed with pass or fail and the evidence that shows it (command
       output, screenshot, `file:line`); an item without evidence fails.
 - [ ] Each new guard has a red run that failed on its assertion, with the mutation proven executed;
-      each unmutated or surviving branch of a capped check is listed with why nothing relies on it.
+      each listed check the budget left out, and each survivor, is under `not broken:`.
 - [ ] Each new guard lists the paths around it (another client, a followed redirect, an
       overridable function, the browser), each with a test.
 - [ ] Each check, eval or aggregate that can report nothing shows its positive control caught
@@ -154,4 +157,5 @@ An approval you need from the user goes in the Result line, as the question to a
    helper's contract, not on a side effect the other side removed.
 3. After each reviewed task on the main line, merge it into side branches that touch the same area
    (or branch side tasks from the latest reviewed head).
-4. Run the full suite after the merge, not only the files that conflicted.
+4. After the merge run the tests of both sides' changes, not only of the files that conflicted; the full suite runs
+   once, on the plan's final head.

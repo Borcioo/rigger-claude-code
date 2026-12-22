@@ -40,7 +40,8 @@ never force-push it.
 - Conventional Commits in English: `type(scope): subject`, imperative, at most ~72 characters;
   breaking change: `feat!:`. The body says why, not what. One logical change per commit.
 - No `Co-Authored-By` or tool-attribution lines.
-- Chain `git add`, `git commit` and `git push` with `&&`, never `;`, and read `git status --short`
+- Edit, format or generate files in a call before the commit's: the test guard refuses a commit whose test files the
+  same call still changes (a test run chained before it is fine). Chain `git add`, `git commit` and `git push` with `&&`, never `;`, and read `git status --short`
   before committing: a pathspec that matches nothing (a path already `git rm`'d or never tracked)
   aborts the whole `git add`.
 - Trailers are the **last paragraph**, after a blank line, nothing below them: `Refs: #123` when an

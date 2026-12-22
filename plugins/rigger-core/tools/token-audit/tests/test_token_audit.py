@@ -374,7 +374,7 @@ def check_job_known_totals():
             msg("m2", HAIKU, usage(0, 1000, 31), 8)], 12),
             {"agentType": "rigger-core:worker", "model": "haiku", "description": "intake"})
         # Agent B (sonnet 5.5; $/MTok 2 in, 0.20 read, 2.5 write 5m, 10 out):
-        # in 2, read 5000, w5m 2000, out 200 -> 4002 effective, USD 0.008004.
+        # in 2, read 5000, w5m 2000, out 200 -> 4002 effective, USD 0.007504.
         write_agent(root, "s-tot", "agent-bbb", agent_lines("Job: TOT-1\nTicket: ABC-2", 3, [
             msg("m3", SONNET, usage(2000, 5000, 200), 10)], 20))
         # Another job in the same session is not part of the totals.
@@ -389,15 +389,15 @@ def check_job_known_totals():
                                       "2,154", "0.000215", "12s", "agent-aaa"])
         check("job totals: second agent (no meta file)",
               rows.get("agent-bbb"), ["?|inherit", SONNET, "1", "2", "5,000", "2,000", "0", "200", "4,002",
-                                      "0.008004", "17s", "agent-bbb"])
+                                      "0.007504", "17s", "agent-bbb"])
         total = [line.split() for line in out.splitlines() if line.startswith("total ")]
         check("job totals: total row", total, [["total", "-", "3", "6", "6,000", "2,600", "400", "300", "6,156",
-                                                "0.008219", "-", "-"]])
+                                                "0.007719", "-", "-"]])
         check("job totals: wall is first to last entry of all agents",
               [line for line in out.splitlines() if line.startswith("wall ")],
               ["wall 20s 2026-11-01T10:00:00Z -> 2026-11-01T10:00:20Z"])
         check("job totals: price provenance line",
-              "prices: as of 2026-10-06 (claude-api skill, CLI 2.1.316)" in out.splitlines(), True)
+              "prices: as of 2026-12-21 (platform.claude.com pricing page)" in out.splitlines(), True)
         check("job totals: no price note under the prompt limit", "note:" in out, False)
         check("job totals: the window is on the report", "window: last 3650 days" in out.splitlines(), True)
 
@@ -787,14 +787,14 @@ def check_prices_file_is_complete():
     path = os.path.join(os.path.dirname(HERE), "prices.json")
     with open(path, encoding="utf-8") as fh:
         shipped = json.load(fh)
-    live = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1", "claude-opus-5",
+    live = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1", "claude-opus-5",
             "claude-sonnet-5", "claude-haiku-4-5-20251001"]
     check("prices.json: complete", ta.price_problems(shipped), [])
     check("prices.json: non-empty, every live model priced",
           (bool(shipped.get("usd_per_mtok")), [m for m in live if m not in shipped.get("usd_per_mtok", {})]),
           (True, []))
     check("prices.json: provenance", (shipped.get("as_of"), shipped.get("source")),
-          ("2026-10-06", "claude-api skill, CLI 2.1.316"))
+          ("2026-12-21", "platform.claude.com pricing page"))
     full = {c: 1 for c in ("input", "output", "cache_read", "cache_write_5m", "cache_write_1h")}
     check("prices check: positive control, an inline model with five classes passes",
           ta.price_problems({"usd_per_mtok": {"m": full}}), [])

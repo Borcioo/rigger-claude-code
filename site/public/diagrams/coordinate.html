@@ -5707,7 +5707,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Gates and merges</h3>
         </div>
         <ul>
-          <li>Each side session runs the full gate on its branch; the coordinator gates each batch of up to 4 parts once, through one pull request.</li>
+          <li>Each side session tests its own change; the coordinator checks each batch of up to 4 parts through one pull request and runs the full gate once, on the plan's final head.</li>
           <li>Merging into the default branch needs your explicit instruction.</li>
         </ul>
       </div>

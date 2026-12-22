@@ -53,8 +53,7 @@ control test must pass in every run, so a syntax error that fails everything pro
 --restore` puts every file back after a killed run, and so does `--path FILE --restore` on any file of the batch. The
 header of the script shows the JSON.
 
-A red break of a batch counts as a red run for a check off the risk floor. Break security, money and data-integrity
-checks one per run: in single mode, or in a batch of one break. From 5 breaks on, red is a pooled result: other
+A red break of a batch counts as a red run, on the risk floor too. From 5 breaks on, red is a pooled result: other
 breaks that together fail a test in exactly the runs of one break make it red although nothing catches it, and so does
 a break caught only together with another (redundant layers). Rerun alone a red break a decision rests on.
 

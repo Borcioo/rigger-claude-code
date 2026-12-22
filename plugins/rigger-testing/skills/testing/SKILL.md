@@ -70,26 +70,30 @@ The Tests rule holds what must hold; this skill is how to meet it with fewer, st
   | Change | New test | Red run |
   |---|---|---|
   | Logic off the risk floor | one per behaviour a user or caller would notice | one per new test |
-  | Logic on the risk floor | the same, plus one per check | per the two bullets below |
+  | Logic on the risk floor | the same, plus one per check | within the budget below |
   | Style, copy, markup with no branch, a config value off the floor | none, except behaviour a style carries (focus, keyboard, state, a hidden control) | none: compare the real output with its reference |
   | Docs and comments | none | none |
 
   Changed visual baselines (Playwright snapshots, `.snap` entries, reference images) are a test
   change: the commit needs a `Test-change:` reason.
-- Break the covered code once per new test and remove each new runtime check once; it must go red
-  on its own assertion. Name what you mutated. A mutation that resolves to the same value, or a run
-  failing on an unrelated check, proves nothing.
-- **Security, money and data-integrity checks** (a capability or ownership test, input validation
-  that guards storage, a visibility filter, a sanitiser, a transaction or lock, an amount): mutate
-  each match branch, each row of a pattern or name table, each stage (prefilter, chunk edge, page,
-  batch) and the wiring (unhook the callback). A check whose removal stays green is untested
-  (write the test) or redundant (delete it, naming the layer that guarantees it, once an independent implementation of that layer, such as a second parser for markup, also fails to break it); a comment states only guarantees a test proves.
-- **Other checks on the risk floor:** one mutation per branch, up to 5
-  per check, chosen by what callers rely on, the branches the brief lists under Risk first. Here
-  only, a surviving mutant
-  that changes nothing a caller or user relies on (a log line, an internal capacity, an equivalent
-  form) gets no test; list it in the report with why nothing relies on it, so a reviewer
-  can challenge it. Branches left unmutated by the cap are listed too.
+- **Budget per part, all rounds together: about 10 breaks and 10 minutes.** Starting the test
+  command is most of the cost (often as long for 1 test as for 400), so collect every break first,
+  run them as one `safe_edit.py --batch` over the affected test files, and use a second batch only
+  for breaks that hid each other or were not decided. Never loop break, run, restore by hand. A
+  part that needs more is two parts, or its list of unbroken checks goes to the reviewer.
+- A test written first and seen failing is its own red run; so is anything already shown red: do
+  not repeat it after a rebase, a rename or a fix elsewhere. Break the covered code only for the
+  other new tests; it must go red on the test's own assertion. A mutation that resolves to the same
+  value, or a run failing on an unrelated check, proves nothing.
+- **On the risk floor choose the breaks by what a wrong answer would cost:** first the security,
+  money and data-integrity checks (a capability or ownership test, input validation that guards
+  storage, a visibility filter, a sanitiser, a transaction or lock, an amount): the whole check
+  removed, its wiring (unhook the callback), then a branch, a table row, a stage (prefilter, chunk
+  edge, page, batch) that fails differently. Then the checks callers rely on, the ones the brief
+  lists under Risk first. A check whose removal stays green is untested (write the test) or
+  redundant (say which layer guarantees it).
+- The report lists the checks not broken and the survivors nothing relies on (a log line, an
+  equivalent form), one line each, so a reviewer can pick one; the list does not hold up the part.
 - A generated or table-driven matrix (routes × roles, a fixture table) is broken once per rule it
   encodes (each capability, each ownership kind, the wiring that feeds the table), not per cell.
   A table that overrides a default rule (holidays, closures) is tested only with inputs whose
@@ -99,11 +103,9 @@ The Tests rule holds what must hold; this skill is how to meet it with fewer, st
 - `python "<rigger-testing plugin folder>/tools/safe-edit/safe_edit.py"` with `--path`, `--find`,
   `--replace`, `--count`, `--run` and `--expect-ran` mutates in place, runs and restores (usage in its
   header); never restore a mutation with `git checkout`.
-  Do red runs off the risk floor in bulk through `--batch`, rerun alone each break it does not decide, and read the
-  failure text of each red line. Break a security, money or data-integrity check one per run (single mode, or a
-  batch of one break): from 5 breaks on, red is pooled, and breaks acting together can make a break read red
-  although nothing catches it alone; rerun alone a red break a decision rests on. Fix the failures of
-  one test run in one round of edits, then run once.
+  Read the failure text of each red line of a batch: from 5 breaks on, red is pooled, and breaks acting together can
+  make a break read red although nothing catches it alone; rerun alone a red break a decision rests on. Fix the
+  failures of one test run in one round of edits, then run once.
 - A scratch copy of a worktree deletes its `.git` first: the copied pointer makes git act on the
   real worktree.
 - Python: a mutant that keeps the file's size and mtime second can load a stale `.pyc`; run each

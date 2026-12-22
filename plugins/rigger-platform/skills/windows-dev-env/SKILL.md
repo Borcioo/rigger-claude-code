@@ -98,9 +98,9 @@ and a later replace on "`n" then silently matches nothing. Write with
   traps.
 - **Bash tool** = Git Bash (MSYS2, GNU Bash 5.2). Unix syntax, forward slashes; keep it POSIX-only
   (no `$env:`, no cmdlets).
-- A script over ~10 lines, or one with nested quotes, goes through the Write tool into a scratch
-  folder outside the repo and runs by path, both calls in one message; a heredoc saves nothing and
-  breaks on quoting.
+- A PowerShell script over ~10 lines, or one with nested quotes, goes through the Write tool into a
+  scratch folder outside the repo and runs by path, both calls in one message. In the Bash tool a
+  quoted heredoc does the same in one call.
 - **`bash` typed in PowerShell or CMD** resolves to `%SystemRoot%\System32\bash.exe` = **WSL**, not
   Git Bash: Windows paths and CRLF scripts break there (`$'\r'`). Run POSIX helper scripts (for
   example those of the separately installed superpowers plugin: `sdd-workspace`, `task-brief`,
@@ -141,12 +141,12 @@ and a later replace on "`n" then silently matches nothing. Write with
   even inside quotes: in `wp db query` use `LOCATE()`/`REGEXP`, not `LIKE '%x%'`.
   After a `composer require` with a constraint, read `composer.json` and check the constraint is
   still the one you typed.
-- **If you do use the Bash tool: commands over ~7.8 KB are truncated** — `unexpected EOF`, or a
-  heredoc cut short that writes a truncated file and exits 0. Write files with the Write tool.
-- **In the Bash tool and in `bash.exe -c '…'` from PowerShell a `\\` collapses to `\` before bash
-  parses the command** (measured: `printf '%s' 'a\\b'` and a `<<'EOF'` body both print one backslash;
-  `\\n` in a Python string becomes a real newline), so quoting a heredoc delimiter does not help. A
-  file holding backslashes goes through the Write tool, or a script file, and runs by path. A
+- **The Bash tool passes the command as written since Claude Code 2.1.340**: long commands arrive whole and `\\` stays
+  `\\`, so a heredoc with a quoted delimiter (`<<'EOF'`) writes files and scripts safely. Older versions cut a
+  command at about 7.8 KB and turn `\\` into `\`, and so may `bash.exe -c '…'` started from PowerShell: there
+  write the file with the Write tool and run it by path, as also when the shell guard still refuses the command (shellwise
+  up to 0.3.0 does not know the change).
+- A command that reads stdin with nothing piped in (`cat`, `python -`) hangs until the timeout. A
   timed-out background batch outlives its shell: find the leftover by PID before restarting.
 - **Never truncate a gate, test run or red run inside its own pipeline**: capture `$out = … 2>&1` or a file, then filter the variable.
 - **PowerShell has no `sed` or `export`, and no `tail`/`head`/`grep`/`wc` unless coreutils is on

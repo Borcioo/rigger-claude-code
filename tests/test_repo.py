@@ -1649,7 +1649,7 @@ class RunTestsMainTests(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertEqual(sorted(self.ran(log)), ["tests/test_a.py", "tests/test_repo.py"])
         self.assertIn("# fix round: 1 changed, 2 of 3 test files", output)
-        self.assertEqual(output.splitlines()[-1], "# fix round only: the full suite stays mandatory before merge")
+        self.assertEqual(output.splitlines()[-1], "# fix round only: the full suite still runs on the final head")
 
     def test_fix_round_ignores_the_minimum_file_count(self):
         self.fix_round_tree()
@@ -1687,7 +1687,7 @@ class RunTestsMainTests(unittest.TestCase):
         self.assertEqual(code, 1, output)
         self.assertEqual(self.ran(log), ["tests/test_b.py"])
         self.assertIn("# stopped at the first failure", output)
-        self.assertEqual(output.splitlines()[-1], "# fix round only: the full suite stays mandatory before merge")
+        self.assertEqual(output.splitlines()[-1], "# fix round only: the full suite still runs on the final head")
 
     def test_stopped_fix_round_stops_the_files_in_the_workers(self):
         self.fix_round_tree()
