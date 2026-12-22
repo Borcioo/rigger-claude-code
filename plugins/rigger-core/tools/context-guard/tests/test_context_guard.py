@@ -70,7 +70,7 @@ def lost_part_rows(folder):
 
     over = write(folder, "lost-over.jsonl", [assistant("m1", 250_000)])
     under = write(folder, "lost-under.jsonl", [assistant("m1", 1_000)])
-    for part, text, age in ((1, "", 90), (2, "waiting\n", 90), (3, "waiting\n", 20), (4, "waiting\n", 90)):
+    for part, text, age in ((1, "", 90), (2, "waiting\n", 90), (3, "waiting\n", 20), (4, "waiting\n", 55)):
         mark(part, text, age)
     said = full_reminder(under, session_id=sid, env=env) or ""
     check("lost parts: the two that never printed are named, not the one that may still run",

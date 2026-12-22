@@ -294,6 +294,13 @@ class CapTests(Base):
         self.assertHeld(self.check([task()]))
         self.assertHeld(self.check([task()], after=1, prompt_id="prompt-2"))
 
+    def test_a_turn_declares_only_the_task_it_was_held_for(self):
+        self.output()
+        self.output("bq2")
+        self.assertHeld(self.check([task()]))
+        self.assertHeld(self.check([task("bq2"), task()], after=5, prompt_id="prompt-2"), "bq2")
+        self.assertHeld(self.check([task("bq2"), task()], after=5, prompt_id="prompt-2"))
+
     def test_a_turn_that_waited_is_held_again(self):
         self.output()
         self.assertHeld(self.check([task()]))
